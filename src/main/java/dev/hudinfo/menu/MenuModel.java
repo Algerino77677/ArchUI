@@ -1,0 +1,27 @@
+package dev.hudinfo.menu;
+import dev.hudinfo.hud.HudGeometry.*;import java.util.*;import net.minecraft.network.chat.Component;
+/** Detached original widget presentation. Contains no callbacks, Screen or world references. */
+public record MenuModel(List<Item> items) {
+ public record Item(String role,Component label,int x,int y,int width,int height,boolean active,boolean primary){}
+ public record Box(String role,Component label,double x,double y,double width,double height,boolean active){}
+ public record Plan(Size size,List<Box> boxes){}
+ public MenuModel{items=List.copyOf(items);}
+ public Plan plan(MenuOptions o,com.google.gson.JsonObject settings){var primary=items.stream().filter(Item::primary).toList();if(primary.isEmpty())return new Plan(new Size(1,1),List.of());String arrangement=o.text("arrangement");if(o.text("menuStyle").equals("MODERN")&&arrangement.equals("TWO_COLUMN")&&(o.id.equals("main_menu")||o.id.equals("pause_menu")))return structured(o,settings);int minX=primary.stream().mapToInt(Item::x).min().orElse(0),minY=primary.stream().mapToInt(Item::y).min().orElse(0),maxX=primary.stream().mapToInt(i->i.x+i.width).max().orElse(1),maxY=primary.stream().mapToInt(i->i.y+i.height).max().orElse(1);double pad=o.number("padding"),gap=o.number("gap"),bw=o.number("buttonWidth"),bh=o.number("buttonHeight");int columns=arrangement.equals("COMPACT")?3:arrangement.equals("TWO_COLUMN")?2:1;var boxes=new ArrayList<Box>();double width=arrangement.equals("NATIVE")||arrangement.equals("CUSTOM")?maxX-minX+pad*2:columns*bw+(columns-1)*gap+pad*2,height=0;
+ for(int n=0;n<primary.size();n++){var i=primary.get(n);double x=pad+(arrangement.equals("NATIVE")||arrangement.equals("CUSTOM")?i.x-minX:n%columns*(bw+gap)),y=pad+(arrangement.equals("NATIVE")||arrangement.equals("CUSTOM")?i.y-minY:n/columns*(bh+gap)),w=arrangement.equals("NATIVE")||arrangement.equals("CUSTOM")?i.width:bw,h=arrangement.equals("NATIVE")||arrangement.equals("CUSTOM")?i.height:bh;if(columns==1&&!arrangement.equals("NATIVE")&&!arrangement.equals("CUSTOM")&&((o.id.equals("main_menu")&&n>=3)||(o.id.equals("pause_menu")&&n>=1)))y+=Math.max(4,gap);if(o.id.equals("death_screen"))y+=100;if(arrangement.equals("CUSTOM")&&settings!=null){var all=MenuOptions.child(settings,"buttons",false);var local=all==null?null:MenuOptions.child(all,i.role,false);if(local!=null){x=number(local,"x",x);y=number(local,"y",y);w=number(local,"width",w);h=number(local,"height",h);}}if(columns>1&&n==primary.size()-1&&primary.size()%columns==1){x=pad+(o.text("alignment").equals("START")?0:o.text("alignment").equals("END")?(columns-1)*(bw+gap):(columns-1)*(bw+gap)/2);}
+ boolean enabled=i.active&&MenuVisibility.stateForSettings(o.id,settings,i.role)==MenuVisibility.State.SHOW;boxes.add(new Box(i.role,i.label,x,y,w,h,enabled));width=Math.max(width,x+w+pad);height=Math.max(height,y+h+pad);}
+ return new Plan(new Size(Math.max(1,width),Math.max(1,height)),List.copyOf(boxes));}
+ /** Semantic composition owns only native controls. Hidden leaves consume no cell. */
+ private static boolean auxiliary(Item i){return i.role.startsWith("native.")||Set.of("menu.reportBugs","menu.sendFeedback","menu.playerReporting").contains(i.role);}
+ private Plan structured(MenuOptions o,com.google.gson.JsonObject settings){
+  var visible=items.stream().filter(Item::primary).filter(i->MenuVisibility.stateForSettings(o.id,settings,i.role)!=MenuVisibility.State.HIDE).toList();
+  var auxiliary=visible.stream().filter(i->auxiliary(i)).toList();var actions=visible.stream().filter(i->!auxiliary(i)).toList();
+  double pad=o.number("padding"),gap=o.number("gap"),bw=o.number("buttonWidth"),bh=o.number("buttonHeight"),inner=2*bw+gap,y=pad+22;var boxes=new ArrayList<Box>();
+  for(int i=0;i<actions.size();i++){var a=actions.get(i);boolean first=i==0;int index=i-1;double x=first?pad:pad+(index%2)*(bw+gap);if(!first&&index%2==0)y+=bh+gap;double w=first?inner:bw;boxes.add(new Box(a.role,a.label,x,y,w,bh,a.active&&MenuVisibility.stateForSettings(o.id,settings,a.role)==MenuVisibility.State.SHOW));}
+  if(!actions.isEmpty())y+=bh+gap;if(!auxiliary.isEmpty()){y+=4;double size=Math.max(20,Math.min(28,bh));for(int i=0;i<auxiliary.size();i++){var a=auxiliary.get(i);boxes.add(new Box(a.role,a.label,pad+i*(size+gap),y,size,size,a.active&&MenuVisibility.stateForSettings(o.id,settings,a.role)==MenuVisibility.State.SHOW));}y+=size;}
+  return new Plan(new Size(inner+2*pad,Math.max(1,y+pad)),List.copyOf(boxes));
+ }
+ private static double number(com.google.gson.JsonObject j,String k,double fallback){try{double n=j.get(k).getAsDouble();return Double.isFinite(n)?n:fallback;}catch(RuntimeException e){return fallback;}}
+ private static final Map<String,MenuModel> DEMOS=new HashMap<>();
+ public static MenuModel demo(String id){return DEMOS.computeIfAbsent(id,MenuModel::createDemo);}
+ private static MenuModel createDemo(String id){String[] keys=(id.equals("loading_screen")||MenuOptions.lists(id))?new String[]{}:id.equals("death_screen")?new String[]{"deathScreen.respawn","deathScreen.titleScreen"}:id.equals("main_menu")?new String[]{"menu.singleplayer","menu.multiplayer","menu.online","menu.options","menu.quit"}:new String[]{"menu.returnToGame","gui.advancements","gui.stats","menu.options","menu.shareToLan","menu.returnToMenu"};var items=new ArrayList<Item>();for(int n=0;n<keys.length;n++)items.add(new Item(keys[n],Component.translatable(keys[n]),0,n*24,200,20,true,true));return new MenuModel(items);}
+}

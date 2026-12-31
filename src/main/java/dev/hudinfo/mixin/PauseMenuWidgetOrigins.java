@@ -1,0 +1,9 @@
+package dev.hudinfo.mixin;
+import dev.hudinfo.menu.*;import net.minecraft.client.gui.screens.PauseScreen;import net.minecraft.client.gui.components.*;import com.llamalad7.mixinextras.injector.wrapoperation.*;import com.llamalad7.mixinextras.injector.ModifyExpressionValue;import org.spongepowered.asm.mixin.Mixin;import org.spongepowered.asm.mixin.injection.At;
+@Mixin(PauseScreen.class)public abstract class PauseMenuWidgetOrigins {
+ private <T extends AbstractWidget>T hudinfo$origin(T button){((MenuScreenAccess)this).hudinfo$nativeMenuWidgets().add(button);return button;}
+ @WrapOperation(method={"createPauseMenu","openScreenButton","addCustomDialogButtons"},at=@At(value="INVOKE",target="Lnet/minecraft/client/gui/components/Button$Builder;build()Lnet/minecraft/client/gui/components/Button;"))private Button hudinfo$button(Button.Builder builder,Operation<Button> original){return hudinfo$origin(original.call(builder));}
+ @WrapOperation(method="createPauseMenu",at=@At(value="INVOKE",target="Lnet/minecraft/client/gui/components/SpriteIconButton$Builder;build()Lnet/minecraft/client/gui/components/SpriteIconButton;"))private SpriteIconButton hudinfo$sprite(SpriteIconButton.Builder builder,Operation<SpriteIconButton> original){return hudinfo$origin(original.call(builder));}
+ @WrapOperation(method="createPauseMenu",at=@At(value="INVOKE",target="Lnet/minecraft/client/gui/components/CommonButtons;friends(ILnet/minecraft/client/gui/components/Button$OnPress;Z)Lnet/minecraft/client/gui/components/FriendsButton;"))private FriendsButton hudinfo$friends(int w,Button.OnPress action,boolean wide,Operation<FriendsButton> original){return NativeMenus.named(hudinfo$origin(original.call(w,action,wide)),"native.friends");}
+ @ModifyExpressionValue(method="init",at=@At(value="NEW",target="net/minecraft/client/gui/components/StringWidget"))private StringWidget hudinfo$title(StringWidget value){return hudinfo$origin(value);}
+}

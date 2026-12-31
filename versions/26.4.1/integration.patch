@@ -1,0 +1,737 @@
+--- a/dev/hudinfo/HudInfoClient.java
++++ b/dev/hudinfo/HudInfoClient.java
+@@ -314,2 +314,3 @@
+             dev.hudinfo.nearby.NearbyPanel.attach(screen);
++            ScreenMouseEvents.allowMouseScroll(screen).register(dev.hudinfo.platform.SlotInput::allowScroll);
+             ScreenMouseEvents.allowMouseClick(screen).register(inventoryInfo::allowPresentationPress);
+--- a/dev/hudinfo/interaction/MenuCardBinding.java
++++ b/dev/hudinfo/interaction/MenuCardBinding.java
+@@ -29,3 +29,2 @@
+     private final Button open,next,close;
+-    private final List<AbstractWidget> rows;
+     private final List<Integer> matches=new ArrayList<>();
+@@ -43,5 +42,2 @@
+         viewport=(MerchantScrollAccess)screen;
+-        rows=screen.children().stream().filter(c->c instanceof AbstractWidget
+-            && c.getClass().getName().equals("net.minecraft.client.gui.screens.inventory.MerchantScreen$TradeOfferButton"))
+-            .map(c->(AbstractWidget)c).sorted(Comparator.comparingInt(AbstractWidget::getY)).toList();
+         var label=StationInfo.line("search");
+@@ -112,4 +108,4 @@
+                 ||!menu.getCarried().isEmpty())return;
+-        int index=matches.get(hit),max=menu.getOffers().size()-VISIBLE_ROWS;
+-        if(max>0&&index<menu.getOffers().size())viewport.hudinfo$merchantScroll(Math.min(index,max));
++        int index=matches.get(hit);
++        if(index<menu.getOffers().size())viewport.hudinfo$merchantScroll(index);
+     }
+@@ -142,3 +138,3 @@
+     public void render(Minecraft client,GuiGraphicsExtractor g,ThemeStyle style,double opacity,boolean enabled,List<Rect> reserved){
+-        if(!enabled||opacity<=0||rows.size()!=VISIBLE_ROWS||!MenuInteraction.received(client,menu)
++        if(!enabled||opacity<=0||viewport.hudinfo$trades()==null||!MenuInteraction.received(client,menu)
+                 ||menu.getOffers().size()<=VISIBLE_ROWS){
+@@ -165,6 +161,8 @@
+         if(!expanded||hit<0)return;
+-        int row=matches.get(hit)-viewport.hudinfo$merchantScroll();
++        var rows=viewport.hudinfo$rows();
++        int row=matches.get(hit);
+         if(row>=0&&row<rows.size()){
+             var w=rows.get(row);
+-            if(w.visible)g.outline(w.getX(),w.getY(),w.getWidth(),w.getHeight(),ThemeStyle.argb(style.accent,opacity));
++            var pane=viewport.hudinfo$trades();
++            if(w.visible && w.getY()>=pane.getY() && w.getY()+w.getHeight()<=pane.getY()+pane.getHeight())g.outline(w.getX(),w.getY(),w.getWidth(),w.getHeight(),ThemeStyle.argb(style.accent,opacity));
+         }
+--- a/dev/hudinfo/inventory/InventoryScreenAdapter.java
++++ b/dev/hudinfo/inventory/InventoryScreenAdapter.java
+@@ -489,3 +489,3 @@
+         var frame=owner.preview().frame();if(frame!=null)out.add(frame.bounds());var card=owner.preview().card();if(card!=null)out.add(card.bounds());
+-        for(var child:s.children())if(child!=search&&owner.preview().browser().knownEntryBounds(s,child)==null&&child instanceof net.minecraft.client.gui.components.AbstractWidget widget&&widget.visible&&!(child instanceof dev.hudinfo.inventory.container.PresentationSwitchButton)&&!dev.hudinfo.nearby.NearbyPanel.owns(child))out.add(new Rect(widget.getX(),widget.getY(),widget.getWidth(),widget.getHeight()));
++        for(var child:s.children())if(!(child instanceof net.minecraft.client.gui.components.inventory.SlotGroup)&&child!=search&&owner.preview().browser().knownEntryBounds(s,child)==null&&child instanceof net.minecraft.client.gui.components.AbstractWidget widget&&widget.visible&&!(child instanceof dev.hudinfo.inventory.container.PresentationSwitchButton)&&!dev.hudinfo.nearby.NearbyPanel.owns(child))out.add(new Rect(widget.getX(),widget.getY(),widget.getWidth(),widget.getHeight()));
+         return List.copyOf(out);
+--- a/dev/hudinfo/inventory/container/ContainerPresentationController.java
++++ b/dev/hudinfo/inventory/container/ContainerPresentationController.java
+@@ -75,2 +75,3 @@
+     private boolean nativeChild(Object child){
++        if (child instanceof net.minecraft.client.gui.components.inventory.SlotGroup) return true;
+         if(dev.hudinfo.nearby.NearbyPanel.owns(child))return true;
+@@ -231,2 +232,3 @@
+         for(var child:s.children())if(child!=button){
++            if (child instanceof net.minecraft.client.gui.components.inventory.SlotGroup) continue;
+             if(child instanceof RecipeBookComponent<?> book){
+--- a/dev/hudinfo/inventory/container/ContainerScreenAdapter.java
++++ b/dev/hudinfo/inventory/container/ContainerScreenAdapter.java
+@@ -195,3 +195,3 @@
+         if(!input.hudinfo$quickCrafting()||!slot.isActive())return false;
+-        if(input.hudinfo$quickCraftSlots().contains(slot))return true;
++        if(input.hudinfo$quickCraftSlots().contains(input.hudinfo$widget(slot)))return true;
+         // Use the same remaining-count and creative fill rules as native mouseDragged.
+@@ -212,3 +212,3 @@
+         int end=reservations.size();
+-        for(var child:s.children())if(child!=search&&owner.preview().browser().knownEntryBounds(s,child)==null&&child instanceof net.minecraft.client.gui.components.AbstractWidget widget&&widget.visible&&!(child instanceof PresentationSwitchButton)&&!dev.hudinfo.nearby.NearbyPanel.owns(child))reservations.add(new Rect(widget.getX(),widget.getY(),widget.getWidth(),widget.getHeight()));
++        for(var child:s.children())if(!(child instanceof net.minecraft.client.gui.components.inventory.SlotGroup)&&child!=search&&owner.preview().browser().knownEntryBounds(s,child)==null&&child instanceof net.minecraft.client.gui.components.AbstractWidget widget&&widget.visible&&!(child instanceof PresentationSwitchButton)&&!dev.hudinfo.nearby.NearbyPanel.owns(child))reservations.add(new Rect(widget.getX(),widget.getY(),widget.getWidth(),widget.getHeight()));
+         boolean changed=revision!=owner.revision(id())||presentationEpoch!=presentation.epoch()
+--- a/dev/hudinfo/inventory/container/NativeWidgetAdapter.java
++++ b/dev/hudinfo/inventory/container/NativeWidgetAdapter.java
+@@ -48,2 +48,6 @@
+     public boolean compatible(AbstractContainerScreen<?> screen,int left,int top){if(screen.children().size()>32)return false;for(var child:screen.children()){
++        if (child instanceof net.minecraft.client.gui.components.inventory.SlotGroup) continue;
++        if (child instanceof net.minecraft.client.gui.components.AbstractScrollArea
++            && (screen instanceof net.minecraft.client.gui.screens.inventory.StonecutterScreen
++            || screen instanceof net.minecraft.client.gui.screens.inventory.LoomScreen)) continue;
+         if(child instanceof PresentationSwitchButton||ClientSortPresentationBridge.recognized(child)||dev.hudinfo.nearby.NearbyPanel.owns(child)||dev.hudinfo.HudInfoClient.instance().inventoryInfo().preview().browser().knownEntryBounds(screen,child)!=null)continue;
+@@ -78,3 +82,3 @@
+     public boolean safe(){return !gesture||!cancelled&&owner.screen()!=null&&owner.screen().getMenu().getStateId()==gestureState&&owner.revision()==gestureRevision;}
+-    public void cancel(){if(!gesture)return;cancelled=true;var s=owner.screen();if(s!=null){if(s instanceof NativeWidgetScrollAccess scroll)scroll.hudinfo$scrolling(false);if(gesture)((dev.hudinfo.mixin.InventoryScreenAccess)s).hudinfo$skipRelease(true);s.setDragging(false);}}
++    public void cancel(){if(!gesture)return;cancelled=true;var s=owner.screen();if(s!=null){for(var widget:s.children())if(widget instanceof NativeWidgetScrollAccess scroll)scroll.hudinfo$scrolling(false);if(gesture)((dev.hudinfo.mixin.InventoryScreenAccess)s).hudinfo$skipRelease(true);s.setDragging(false);}}
+     public void finish(){cancel();ownedPress=null;gesture=false;cancelled=false;}
+--- a/dev/hudinfo/inventory/creative/CreativeNativeAdapter.java
++++ b/dev/hudinfo/inventory/creative/CreativeNativeAdapter.java
+@@ -33,6 +33,6 @@
+         }
+-        if(plan!=null&&plan.valid()&&owner.truePresentation()){var src=plan.source();for(var child:s.children())if(!owner.isDormantModeControl(child)&&child instanceof AbstractWidget w&&(w.getX()<left+src.x()||w.getY()<top+src.y()||w.getX()+w.getWidth()>left+src.x()+src.width()||w.getY()+w.getHeight()>top+src.y()+src.height()))plan=new CreativeNativeLayout(plan.source(),plan.bounds(),plan.scale(),false,"native_overlap",plan.panes(),type);}
++        if(plan!=null&&plan.valid()&&owner.truePresentation()){var src=plan.source();for(var child:s.children())if(!(child instanceof net.minecraft.client.gui.components.inventory.SlotGroup)&&!owner.isDormantModeControl(child)&&child instanceof AbstractWidget w&&(w.getX()<left+src.x()||w.getY()<top+src.y()||w.getX()+w.getWidth()>left+src.x()+src.width()||w.getY()+w.getHeight()>top+src.y()+src.height()))plan=new CreativeNativeLayout(plan.source(),plan.bounds(),plan.scale(),false,"native_overlap",plan.panes(),type);}
+         if(plan!=null&&plan.valid()&&owner.truePresentation()&&!((FabricCreativeModeInventoryScreen)s).getSelectedTab().getBackgroundTexture().getNamespace().equals("minecraft"))plan=new CreativeNativeLayout(plan.source(),plan.bounds(),plan.scale(),false,"native_overlap",plan.panes(),type);
+         if(plan!=null&&plan.valid()&&(!shape(s)||a.hudinfo$width()!=195||a.hudinfo$height()!=136))plan=new CreativeNativeLayout(plan.source(),plan.bounds(),plan.scale(),false,"native_overlap");
+-        if(plan!=null&&plan.valid()&&!plan.panes().isEmpty())for(var child:s.children())if(!owner.isDormantModeControl(child)&&child instanceof AbstractWidget widget&&widget!=((CreativeBridge)s).hudinfo$search()){int x=widget.getX()-left,y=widget.getY()-top,r=x+widget.getWidth(),b=y+widget.getHeight();boolean conflict=plan.panes().containsKey("catalog")&&x<189&&r>175&&y<130&&b>18;for(var slot:s.getMenu().slots)if(pane(slot)!=null&&x<slot.x+17&&r>slot.x-1&&y<slot.y+17&&b>slot.y-1)conflict=true;if(conflict)plan=new CreativeNativeLayout(plan.source(),plan.bounds(),plan.scale(),false,"native_overlap",plan.panes(),plan.type());}
++        if(plan!=null&&plan.valid()&&!plan.panes().isEmpty())for(var child:s.children())if(!(child instanceof net.minecraft.client.gui.components.inventory.SlotGroup)&&!owner.isDormantModeControl(child)&&child instanceof AbstractWidget widget&&widget!=((CreativeBridge)s).hudinfo$search()){int x=widget.getX()-left,y=widget.getY()-top,r=x+widget.getWidth(),b=y+widget.getHeight();boolean conflict=plan.panes().containsKey("catalog")&&x<189&&r>175&&y<130&&b>18;for(var slot:s.getMenu().slots)if(pane(slot)!=null&&x<slot.x+17&&r>slot.x-1&&y<slot.y+17&&b>slot.y-1)conflict=true;if(conflict)plan=new CreativeNativeLayout(plan.source(),plan.bounds(),plan.scale(),false,"native_overlap",plan.panes(),plan.type());}
+         if(pending&&!safe())cancel();
+@@ -46,3 +46,3 @@
+         int nativeChildren = 0;
+-        for(var child:s.children()){if(dev.hudinfo.nearby.NearbyPanel.owns(child)||owner!=null&&owner.isDormantModeControl(child))continue;if(++nativeChildren>32)return false;if(!(child instanceof AbstractWidget w)||!(w instanceof AbstractButton||w==search))return false;if(owner!=null&&owner.truePresentation()&&w!=search&&!w.getClass().getName().equals("net.fabricmc.fabric.impl.client.creativetab.FabricCreativeGuiComponents$CreativeModeTabButton")&&!dev.hudinfo.inventory.container.ClientSortPresentationBridge.recognized(w))return false;if(w.getX()<a.hudinfo$left()+source.x()||w.getY()<a.hudinfo$top()+source.y()||w.getX()+w.getWidth()>a.hudinfo$left()+source.x()+source.width()||w.getY()+w.getHeight()>a.hudinfo$top()+source.y()+source.height())return false;}return true;
++        for(var child:s.children()){if(child instanceof net.minecraft.client.gui.components.inventory.SlotGroup||child instanceof net.minecraft.client.gui.components.tabs.TabNavigationBar||dev.hudinfo.nearby.NearbyPanel.owns(child)||owner!=null&&owner.isDormantModeControl(child))continue;if(++nativeChildren>32)return false;if(!(child instanceof AbstractWidget w)||!(w instanceof AbstractButton||w==search))return false;if(owner!=null&&owner.truePresentation()&&w!=search&&!w.getClass().getName().equals("net.fabricmc.fabric.impl.client.creativetab.FabricCreativeGuiComponents$CreativeModeTabButton")&&!dev.hudinfo.inventory.container.ClientSortPresentationBridge.recognized(w))return false;if(w.getX()<a.hudinfo$left()+source.x()||w.getY()<a.hudinfo$top()+source.y()||w.getX()+w.getWidth()>a.hudinfo$left()+source.x()+source.width()||w.getY()+w.getHeight()>a.hudinfo$top()+source.y()+source.height())return false;}return true;
+     }
+@@ -101,3 +101,3 @@
+     private boolean bar(double x,double y){return plan.type()!=CreativeModeTab.Type.INVENTORY&&x>=left+175&&x<left+189&&y>=top+18&&y<top+130;}
+-    public boolean click(MouseButtonEvent e,boolean twice,BiFunction<MouseButtonEvent,Boolean,Boolean> original){owner.tick();if(!active())return original.apply(e,twice);domain=domainAt(e.x(),e.y());control=false;if(domain==null&&!plan.bounds().contains(e.x(),e.y())){cancel();return true;}var mapped=mapped(e,domain);var s=owner.screen();boolean slot=validSlot(slot(mapped.x(),mapped.y()),domain),tab=domain==null&&((CreativeBridge)s).hudinfo$tabAt(mapped.x()-left,mapped.y()-top);tabGesture=tab;if(domain==null)for(var child:s.children())if(child instanceof AbstractWidget w&&w.visible&&w.active&&w.isMouseOver(mapped.x(),mapped.y()))control=true;if(bar(mapped.x(),mapped.y())&&(domain==null?!catalogMoved():domain.equals("catalog")))control=true;if(!slot&&!tab&&!control){cancel();return true;}
++    public boolean click(MouseButtonEvent e,boolean twice,BiFunction<MouseButtonEvent,Boolean,Boolean> original){owner.tick();if(!active())return original.apply(e,twice);domain=domainAt(e.x(),e.y());control=false;if(domain==null&&!plan.bounds().contains(e.x(),e.y())){cancel();return true;}var mapped=mapped(e,domain);var s=owner.screen();boolean slot=validSlot(slot(mapped.x(),mapped.y()),domain),tab=domain==null&&((CreativeBridge)s).hudinfo$tabAt(mapped.x()-left,mapped.y()-top);tabGesture=tab;if(domain==null)for(var child:s.children())if(!(child instanceof net.minecraft.client.gui.components.inventory.SlotGroup)&&child instanceof AbstractWidget w&&w.visible&&w.active&&w.isMouseOver(mapped.x(),mapped.y()))control=true;if(bar(mapped.x(),mapped.y())&&(domain==null?!catalogMoved():domain.equals("catalog")))control=true;if(!slot&&!tab&&!control){cancel();return true;}
+         ((CreativeBridge)s).hudinfo$cancelledRelease(false);pending=true;capture();boolean result=original.apply(mapped,twice);
+--- a/dev/hudinfo/inventory/creative/CreativeScreenAdapter.java
++++ b/dev/hudinfo/inventory/creative/CreativeScreenAdapter.java
+@@ -134,3 +134,3 @@
+         if(frame!=null&&box.intersects(frame.bounds()))return false;
+-        for(var child:screen.get().children())if(child!=modeButton){
++        for(var child:screen.get().children())if(!(child instanceof net.minecraft.client.gui.components.inventory.SlotGroup)&&child!=modeButton){
+             if(!(child instanceof AbstractWidget widget)
+--- a/dev/hudinfo/inventory/recipe/RecipeBookAccess.java
++++ b/dev/hudinfo/inventory/recipe/RecipeBookAccess.java
+@@ -10,2 +10,3 @@
+     List<RecipeBookTabButton> hudinfo$bookTabs();RecipeBookPage hudinfo$bookPage();long hudinfo$bookRevision();
++    OverlayRecipeComponent hudinfo$currentOverlay();
+     void hudinfo$bookIgnoreText(boolean value);
+--- a/dev/hudinfo/inventory/recipe/RecipeBookAdapter.java
++++ b/dev/hudinfo/inventory/recipe/RecipeBookAdapter.java
+@@ -115,3 +115,3 @@
+         for(var part:panels.ordered(studio))all.add(panels.get(part));
+-        for(var child:s.children())if(child instanceof AbstractWidget w&&w.visible){var r=new Rect(w.getX(),w.getY(),w.getWidth(),w.getHeight());if(nativeWidgets!=null&&!dev.hudinfo.nearby.NearbyPanel.owns(child)&&!(child instanceof PresentationSwitchButton)&&owner.preview().browser().knownEntryBounds(s,child)==null){int x=nativeWidgets.x(r.x(),left),y=nativeWidgets.y(r.y(),top);r=new Rect(x,y,nativeWidgets.x(r.x()+r.width(),left)-x,nativeWidgets.y(r.y()+r.height(),top)-y);}all.add(r);}
++        for(var child:s.children())if(!(child instanceof net.minecraft.client.gui.components.inventory.SlotGroup)&&child instanceof AbstractWidget w&&w.visible){var r=new Rect(w.getX(),w.getY(),w.getWidth(),w.getHeight());if(nativeWidgets!=null&&!dev.hudinfo.nearby.NearbyPanel.owns(child)&&!(child instanceof PresentationSwitchButton)&&owner.preview().browser().knownEntryBounds(s,child)==null){int x=nativeWidgets.x(r.x(),left),y=nativeWidgets.y(r.y(),top);r=new Rect(x,y,nativeWidgets.x(r.x()+r.width(),left)-x,nativeWidgets.y(r.y()+r.height(),top)-y);}all.add(r);}
+         JsonObject planned=settings;if(autoPlacement){int px=width,py=height;for(var part:panels.ordered(studio)){var box=panels.get(part);px=Math.min(px,box.x());py=Math.min(py,box.y());}var safe=InventoryStudioLayout.safe(width,height,studio.safeArea());planned=settings.deepCopy();var auto=NativeWidgetOptions.edit(planned,RecipeBookLayout.ROLE);auto.addProperty("x",Math.max(0,px-219-safe.x())/(double)safe.width());auto.addProperty("y",Math.max(0,py-safe.y())/(double)safe.height());}nativeArtwork=artwork;blocked=List.copyOf(all);plan=RecipeBookLayout.solve(planned,width,height,bx,by,artwork,studio.safeArea(),blocked,((RecipeBookScreenAccess)s).hudinfo$bookNarrow()||b.hudinfo$narrow(),known);
+--- a/dev/hudinfo/inventory/studio/SurvivalPresentation.java
++++ b/dev/hudinfo/inventory/studio/SurvivalPresentation.java
+@@ -94,3 +94,3 @@
+         bookSurface=owner.recipeBook()==null?null:owner.recipeBook().originalSurface();
+-        int hash=bookSurface==null?1:bookSurface.signature();for(var child:s.children()){if(child==button||(dev.hudinfo.nearby.NearbyPanel.owns(child)||safeKnownEntry(child)))continue;hash=31*hash+System.identityHashCode(child);if(child instanceof AbstractWidget w){hash=31*hash+w.getX();hash=31*hash+w.getY();hash=31*hash+w.getWidth();hash=31*hash+w.getHeight();}}
++        int hash=bookSurface==null?1:bookSurface.signature();for(var child:s.children()){if(child instanceof net.minecraft.client.gui.components.inventory.SlotGroup||child==button||(dev.hudinfo.nearby.NearbyPanel.owns(child)||safeKnownEntry(child)))continue;hash=31*hash+System.identityHashCode(child);if(child instanceof AbstractWidget w){hash=31*hash+w.getX();hash=31*hash+w.getY();hash=31*hash+w.getWidth();hash=31*hash+w.getHeight();}}
+         hash=31*hash+(((RecipeBookScreenAccess)s).hudinfo$book().isVisible()?1:0);hash=31*hash+(!Minecraft.getInstance().player.getActiveEffects().isEmpty()?1:0);
+@@ -129,3 +129,3 @@
+         for(var child:currentChildren){
+-            if(child==button||child==book||child==recipe||(dev.hudinfo.nearby.NearbyPanel.owns(child)||safeKnownEntry(child)))continue;
++            if(child instanceof net.minecraft.client.gui.components.inventory.SlotGroup||child==button||child==book||child==recipe||(dev.hudinfo.nearby.NearbyPanel.owns(child)||safeKnownEntry(child)))continue;
+             if(!ClientSortPresentationBridge.recognized(child))return "foreign_widget";
+@@ -139,3 +139,3 @@
+     /** Capture dynamic foreign bounds only after their original native render pass. */
+-    public void observeNativeFrame(){var s=screen.get();if(active||s==null||!foreign.isEmpty())return;var captured=new java.util.ArrayList<ClientSortPresentationBridge>();var book=((RecipeBookScreenAccess)s).hudinfo$book();var recipe=recipeButton();for(var child:s.children()){if(child==button||child==book||child==recipe||(dev.hudinfo.nearby.NearbyPanel.owns(child)||safeKnownEntry(child)))continue;if(!ClientSortPresentationBridge.recognized(child))return;var bridge=ClientSortPresentationBridge.capture((AbstractWidget)child,s.width,s.height);if(bridge==null)return;captured.add(bridge);}if(!captured.isEmpty()){foreign.addAll(captured);revision=-1;}}
++    public void observeNativeFrame(){var s=screen.get();if(active||s==null||!foreign.isEmpty())return;var captured=new java.util.ArrayList<ClientSortPresentationBridge>();var book=((RecipeBookScreenAccess)s).hudinfo$book();var recipe=recipeButton();for(var child:s.children()){if(child instanceof net.minecraft.client.gui.components.inventory.SlotGroup||child==button||child==book||child==recipe||(dev.hudinfo.nearby.NearbyPanel.owns(child)||safeKnownEntry(child)))continue;if(!ClientSortPresentationBridge.recognized(child))return;var bridge=ClientSortPresentationBridge.capture((AbstractWidget)child,s.width,s.height);if(bridge==null)return;captured.add(bridge);}if(!captured.isEmpty()){foreign.addAll(captured);revision=-1;}}
+     public void invalidate(){revision=-1;active=false;for(var value:foreign)value.restore();}
+@@ -196,3 +196,3 @@
+     }
+-    private boolean foreignOverlap(Rect box){var s=screen.get();for(var child:s.children())if(child!=button){if(child==((RecipeBookScreenAccess)s).hudinfo$book()){if(((RecipeBookScreenAccess)s).hudinfo$book().isVisible()&&(bookSurface==null||!bookSurface.known()||box.intersects(bookSurface.bounds())))return true;continue;}if(!(child instanceof AbstractWidget w)||w.visible&&box.intersects(new Rect(w.getX(),w.getY(),w.getWidth(),w.getHeight())))return true;}return false;}
++    private boolean foreignOverlap(Rect box){var s=screen.get();for(var child:s.children())if(child!=button&&!(child instanceof net.minecraft.client.gui.components.inventory.SlotGroup)){if(child==((RecipeBookScreenAccess)s).hudinfo$book()){if(((RecipeBookScreenAccess)s).hudinfo$book().isVisible()&&(bookSurface==null||!bookSurface.known()||box.intersects(bookSurface.bounds())))return true;continue;}if(!(child instanceof AbstractWidget w)||w.visible&&box.intersects(new Rect(w.getX(),w.getY(),w.getWidth(),w.getHeight())))return true;}return false;}
+     public Rect bookBounds(){return bookSurface!=null&&bookSurface.known()?bookSurface.bounds():null;}
+--- a/dev/hudinfo/mixin/AdvancementScreenMixin.java
++++ b/dev/hudinfo/mixin/AdvancementScreenMixin.java
+@@ -6,6 +6,6 @@
+  @WrapMethod(method="extractInside") private void inside(GuiGraphicsExtractor g,Operation<Void> original){var b=AdvancementPresentation.binding();if(b==null||!b.active()){original.call(g);return;}b.plan().push(g);try{original.call(g);}finally{g.pose().popMatrix();}}
+- @WrapMethod(method="extractWindow") private void window(GuiGraphicsExtractor g,int mx,int my,Operation<Void> original){var b=AdvancementPresentation.binding();if(b==null||!b.active()){original.call(g,mx,my);return;}b.plan().push(g);try{AdvancementPresentation.frame(g,(AdvancementsScreen)(Object)this,(int)b.plan().ix(mx),(int)b.plan().iy(my));}finally{g.pose().popMatrix();}}
+- @WrapMethod(method="extractTooltips") private void tooltip(GuiGraphicsExtractor g,int mx,int my,Operation<Void> original){var b=AdvancementPresentation.binding();
++ @WrapMethod(method="extractWindow") private void window(GuiGraphicsExtractor g,Operation<Void> original){int mx=g.mouseX(),my=g.mouseY();var b=AdvancementPresentation.binding();if(b==null||!b.active()){original.call(g);return;}b.plan().push(g);try{AdvancementPresentation.frame(g,(AdvancementsScreen)(Object)this,(int)b.plan().ix(mx),(int)b.plan().iy(my));}finally{g.pose().popMatrix();}}
++ @WrapMethod(method="extractTooltips") private void tooltip(GuiGraphicsExtractor g,Operation<Void> original){int mx=g.mouseX(),my=g.mouseY();var b=AdvancementPresentation.binding();
+     if (b!=null && (b.pin().visible && b.pin().isMouseOver(mx,my) || b.toolbarHit(mx,my))) return;
+-    if(b==null||!b.active()){original.call(g,mx,my);return;}b.plan().push(g);try{original.call(g,(int)b.plan().ix(mx),(int)b.plan().iy(my));}finally{g.pose().popMatrix();}}
++    if(b==null||!b.active()){original.call(g);return;}b.plan().push(g);try{dev.hudinfo.platform.Frame.at(g,(int)b.plan().ix(mx),(int)b.plan().iy(my),()->original.call(g));}finally{g.pose().popMatrix();}}
+  @WrapOperation(method="tick",at=@At(value="INVOKE",target="Lnet/minecraft/client/gui/screens/advancements/AdvancementTab;tick(II)V")) private void hover(AdvancementTab tab,int x,int y,Operation<Void> original){var b=AdvancementPresentation.binding();if(b==null||!b.active()){original.call(tab,x,y);return;}var a=(AdvancementScreenAccess)this;original.call(tab,(int)b.plan().ix(x+a.hudinfo$left()+9)-a.hudinfo$left()-9,(int)b.plan().iy(y+a.hudinfo$top()+18)-a.hudinfo$top()-18);}
+--- a/dev/hudinfo/mixin/ContainerScreenMixin.java
++++ b/dev/hudinfo/mixin/ContainerScreenMixin.java
+@@ -18,6 +18,4 @@
+ public abstract class ContainerScreenMixin {
+-    @Shadow protected Slot hoveredSlot;
+     @Shadow protected int titleLabelX,titleLabelY,inventoryLabelX,inventoryLabelY;
+     @Shadow @Final protected net.minecraft.network.chat.Component playerInventoryTitle;
+-    @Shadow private Slot getHoveredSlot(double x,double y){throw new AssertionError();}
+     @Inject(method="extractContents",at=@At("HEAD"))
+@@ -26,10 +24,6 @@
+     private void labels(GuiGraphicsExtractor g,net.minecraft.client.gui.Font font,net.minecraft.network.chat.Component value,int x,int y,int color,boolean shadow,Operation<Void> original){var a=ContainerScreenAdapter.get(this);if(a!=null&&a.presentation().active()&&(value==((Screen)(Object)this).getTitle()&&x==titleLabelX&&y==titleLabelY||value==playerInventoryTitle&&x==inventoryLabelX&&y==inventoryLabelY))return;original.call(g,font,value,x,y,color,shadow);}
+-    @WrapMethod(method="extractContents")
+-    private void contents(GuiGraphicsExtractor g,int x,int y,float delta,Operation<Void> original){var a=ContainerScreenAdapter.get(this);if(a!=null&&a.widgets().rendering())original.call(g,a.widgets().mouseX(),a.widgets().mouseY(),delta);else original.call(g,x,y,delta);}
+-    @WrapMethod(method={"extractCarriedItem","extractTooltip"})
+-    private void actualCursor(GuiGraphicsExtractor g,int x,int y,Operation<Void> original){var a=ContainerScreenAdapter.get(this);if(a!=null&&a.widgets().rendering())original.call(g,a.widgets().mouseX(),a.widgets().mouseY());else original.call(g,x,y);}
+-    @WrapOperation(method="extractContents",at=@At(value="INVOKE",target="Lnet/minecraft/client/gui/screens/Screen;extractRenderState(Lnet/minecraft/client/gui/GuiGraphicsExtractor;IIF)V"))
+-    private void nativeChildren(AbstractContainerScreen<?> screen,GuiGraphicsExtractor g,int x,int y,float delta,Operation<Void> original){var a=ContainerScreenAdapter.get(this);if(a!=null&&a.presentation().active()&&!a.widgets().active())a.backgroundsRoot(g);if(a==null||!a.widgets().active()){original.call(screen,g,x,y,delta);return;}g.pose().pushMatrix();try{a.widgets().transform(g,false);original.call(screen,g,a.widgets().nativeX(x),a.widgets().nativeY(y),delta);}finally{g.pose().popMatrix();}}
+-    @WrapOperation(method="extractContents",at=@At(value="INVOKE",target="Lnet/minecraft/client/gui/screens/inventory/AbstractContainerScreen;extractLabels(Lnet/minecraft/client/gui/GuiGraphicsExtractor;II)V"))
+-    private void nativeLabels(AbstractContainerScreen<?> screen,GuiGraphicsExtractor g,int x,int y,Operation<Void> original){var a=ContainerScreenAdapter.get(this);if(a==null||!a.widgets().active()){original.call(screen,g,x,y);return;}g.pose().pushMatrix();try{a.widgets().transform(g,true);original.call(screen,g,a.widgets().nativeX(x),a.widgets().nativeY(y));}finally{g.pose().popMatrix();}}
++    @WrapOperation(method="extractContents",at=@At(value="INVOKE",target="Lnet/minecraft/client/gui/screens/Screen;extractRenderState(Lnet/minecraft/client/gui/GuiGraphicsExtractor;)V"))
++    private void nativeChildren(AbstractContainerScreen<?> screen,GuiGraphicsExtractor g,Operation<Void> original){var a=ContainerScreenAdapter.get(this);if(a!=null&&a.presentation().active()&&!a.widgets().active())a.backgroundsRoot(g);if(a==null||!a.widgets().active()){original.call(screen,g);return;}g.pose().pushMatrix();try{a.widgets().transform(g,false);dev.hudinfo.platform.Frame.at(g,a.widgets().nativeX(g.mouseX()),a.widgets().nativeY(g.mouseY()),()->original.call(screen,g));}finally{g.pose().popMatrix();}}
++    @WrapOperation(method="extractContents",at=@At(value="INVOKE",target="Lnet/minecraft/client/gui/screens/inventory/AbstractContainerScreen;extractLabels(Lnet/minecraft/client/gui/GuiGraphicsExtractor;)V"))
++    private void nativeLabels(AbstractContainerScreen<?> screen,GuiGraphicsExtractor g,Operation<Void> original){var a=ContainerScreenAdapter.get(this);if(a==null||!a.widgets().active()){original.call(screen,g);return;}g.pose().pushMatrix();try{a.widgets().transform(g,true);dev.hudinfo.platform.Frame.at(g,a.widgets().nativeX(g.mouseX()),a.widgets().nativeY(g.mouseY()),()->original.call(screen,g));}finally{g.pose().popMatrix();}}
+     @WrapOperation(method="mouseClicked",at=@At(value="INVOKE",target="Lnet/minecraft/client/gui/screens/Screen;mouseClicked(Lnet/minecraft/client/input/MouseButtonEvent;Z)Z"))
+@@ -38,14 +32,16 @@
+     private boolean nativeChildDrag(AbstractContainerScreen<?> screen,MouseButtonEvent e,double dx,double dy,Operation<Boolean> original){var a=ContainerScreenAdapter.get(this);return a==null||!a.widgets().active()?original.call(screen,e,dx,dy):a.widgets().childDrag(e,dx,dy,(mapped,x,y)->original.call(screen,mapped,x,y));}
+-    @Inject(method="extractContents",at=@At(value="INVOKE",target="Lnet/minecraft/client/gui/screens/inventory/AbstractContainerScreen;extractSlotHighlightBack(Lnet/minecraft/client/gui/GuiGraphicsExtractor;)V"))
+-    private void panels(GuiGraphicsExtractor g,int x,int y,float delta,CallbackInfo ci){var a=ContainerScreenAdapter.get(this);if(a!=null&&!a.presentation().active())a.backgrounds(g);}
+-    @WrapMethod(method="extractSlot")
+-    private void slot(GuiGraphicsExtractor g,Slot slot,int x,int y,Operation<Void> original){var a=ContainerScreenAdapter.get(this);if(a==null||!a.moved(slot)){original.call(g,slot,x,y);return;}if(a.cell(slot)==null)return;g.pose().pushMatrix();try{a.transform(g,slot);a.decorateSlot(g,slot,slot==hoveredSlot);original.call(g,slot,x,y);}finally{g.pose().popMatrix();}}
+-    @WrapMethod(method={"extractSlotHighlightBack","extractSlotHighlightFront"})
+-    private void highlight(GuiGraphicsExtractor g,Operation<Void> original){var a=ContainerScreenAdapter.get(this);if(a==null||!a.moved(hoveredSlot)){original.call(g);return;}if(a.cell(hoveredSlot)==null)return;g.pose().pushMatrix();try{a.transform(g,hoveredSlot);original.call(g);}finally{g.pose().popMatrix();}}
+-    @Inject(method="isHovering(Lnet/minecraft/world/inventory/Slot;DD)Z",at=@At("HEAD"),cancellable=true)
+-    private void hover(Slot slot,double x,double y,CallbackInfoReturnable<Boolean> cir){var a=ContainerScreenAdapter.get(this);if(a!=null&&a.moved(slot)){var b=a.cell(slot);cir.setReturnValue(b!=null&&b.contains(x,y));}}
+-    @WrapOperation(method={"mouseClicked","mouseReleased"},at=@At(value="INVOKE",target="Lnet/minecraft/client/gui/screens/inventory/AbstractContainerScreen;hasClickedOutside(DDII)Z"))
+-    private boolean outside(AbstractContainerScreen<?> s,double x,double y,int left,int top,Operation<Boolean> original){var a=ContainerScreenAdapter.get(this);return a!=null&&a.contains(x,y)?false:original.call(s,x,y,left,top);}
++    @Inject(method="extractSlots", at=@At("HEAD"))
++    private void panels(GuiGraphicsExtractor g, CallbackInfo ci) {
++        var a=ContainerScreenAdapter.get(this);
++        if (a==null || a.presentation().active()) return;
++        g.pose().pushMatrix();
++        try {
++            g.pose().translate(a.left(), a.top());
++            a.backgrounds(g);
++        } finally { g.pose().popMatrix(); }
++    }
++    @WrapOperation(method={"mouseClicked","mouseReleased"},at=@At(value="INVOKE",target="Lnet/minecraft/client/gui/screens/inventory/AbstractContainerScreen;hasClickedOutside(DD)Z"))
++    private boolean outside(AbstractContainerScreen<?> s,double x,double y,Operation<Boolean> original){var a=ContainerScreenAdapter.get(this);return a!=null&&a.contains(x,y)?false:original.call(s,x,y);}
+     @WrapMethod(method="mouseClicked")
+-    private boolean press(MouseButtonEvent e,boolean twice,Operation<Boolean> original){var a=ContainerScreenAdapter.get(this);if(a!=null&&!a.extended()&&!a.holding())return original.call(e,twice);if(a!=null){a.prepareInput();if(a.presentation().foreignAt(e.x(),e.y()))return original.call(e,twice);e=a.widgets().actual(e);if(a.widgets().active()&&a.widgetAt(e.x(),e.y())&&!a.slotAt(e.x(),e.y())&&!a.widgets().gesture()){a.cancel();a.widgets().beginGesture();}if(a.retired(e.x(),e.y())||a.contains(e.x(),e.y())&&!a.slotAt(e.x(),e.y())&&!a.widgetAt(e.x(),e.y())){a.cancel();return true;}hoveredSlot=getHoveredSlot(e.x(),e.y());a.begin(hoveredSlot);}boolean result=original.call(e,twice);if(a!=null)a.afterPress();return result;}
++    private boolean press(MouseButtonEvent e,boolean twice,Operation<Boolean> original){var a=ContainerScreenAdapter.get(this);if(a!=null&&!a.extended()&&!a.holding())return original.call(e,twice);if(a!=null){a.prepareInput();if(a.presentation().foreignAt(e.x(),e.y()))return original.call(e,twice);e=a.widgets().actual(e);if(a.widgets().active()&&a.widgetAt(e.x(),e.y())&&!a.slotAt(e.x(),e.y())&&!a.widgets().gesture()){a.cancel();a.widgets().beginGesture();}if(a.retired(e.x(),e.y())||a.contains(e.x(),e.y())&&!a.slotAt(e.x(),e.y())&&!a.widgetAt(e.x(),e.y())){a.cancel();return true;}a.begin(((InventoryScreenAccess)this).hudinfo$slotAt(e.x(),e.y()));}boolean result=original.call(e,twice);if(a!=null)a.afterPress();return result;}
+     @WrapMethod(method="mouseDragged")
+@@ -60,3 +56,6 @@
+             e=a.widgets().actual(e);
+-            if(a.widgets().gesture())return true;
++            if (a.widgets().gesture()) {
++                if (!a.widgets().safe()) { a.cancel(); return true; }
++                return a.widgets().release(e, mapped -> original.call(mapped));
++            }
+             if(!a.safe()||a.retired(e.x(),e.y())||a.contains(e.x(),e.y())&&!a.slotAt(e.x(),e.y())){
+@@ -71,3 +70,3 @@
+     @Inject(method="keyPressed",at=@At("HEAD"),cancellable=true)
+-    private void key(KeyEvent e,CallbackInfoReturnable<Boolean> ci){var a=ContainerScreenAdapter.get(this);if(a==null||!a.extended()&&!a.holding())return;a.prepare();if(a.holding()||a.widgets().gesture()){a.cancel();if(e.key()!=com.mojang.blaze3d.platform.InputConstants.KEY_ESCAPE){ci.setReturnValue(true);return;}}var c=Minecraft.getInstance();var s=c.gui.screen();hoveredSlot=getHoveredSlot(c.mouseHandler.xpos()*s.width/c.getWindow().getWidth(),c.mouseHandler.ypos()*s.height/c.getWindow().getHeight());}
++    private void key(KeyEvent e,CallbackInfoReturnable<Boolean> ci){var a=ContainerScreenAdapter.get(this);if(a==null||!a.extended()&&!a.holding())return;a.prepare();if(a.holding()||a.widgets().gesture()){a.cancel();if(e.key()!=com.mojang.blaze3d.platform.InputConstants.KEY_ESCAPE){ci.setReturnValue(true);return;}}}
+ }
+--- a/dev/hudinfo/mixin/ContextHudMixin.java
++++ b/dev/hudinfo/mixin/ContextHudMixin.java
+@@ -20,4 +20,4 @@
+     }
+- @WrapOperation(method="extractItemHotbar",at=@At(value="INVOKE",target="Lnet/minecraft/client/gui/Hud;extractSlot(Lnet/minecraft/client/gui/GuiGraphicsExtractor;IILnet/minecraft/client/DeltaTracker;Lnet/minecraft/world/entity/player/Player;Lnet/minecraft/world/item/ItemStack;I)V"))
+- private void hudinfo$offhand(Hud hud,GuiGraphicsExtractor g,int x,int y,DeltaTracker delta,Player player,ItemStack stack,int seed,Operation<Void> original){if(hudinfo$offhandReplaced&&seed==10&&stack==player.getOffhandItem())return;original.call(hud,g,x,y,delta,player,stack,seed);}
++ @WrapOperation(method="extractItemHotbar",at=@At(value="INVOKE",target="Lnet/minecraft/client/gui/Hud;extractSlot(Lnet/minecraft/client/gui/GuiGraphicsExtractor;IILnet/minecraft/world/entity/player/Player;Lnet/minecraft/world/item/ItemStack;I)V"))
++ private void hudinfo$offhand(Hud hud,GuiGraphicsExtractor g,int x,int y,Player player,ItemStack stack,int seed,Operation<Void> original){if(hudinfo$offhandReplaced&&seed==10&&stack==player.getOffhandItem())return;original.call(hud,g,x,y,player,stack,seed);}
+  @Inject(method="extractVehicleHealth",at=@At("HEAD"),cancellable=true) private void hudinfo$mount(GuiGraphicsExtractor g,CallbackInfo ci){var app=HudInfoClient.instance();if(app!=null&&app.vanillaHud().panels().context().render(g,VanillaPart.MOUNT_HEALTH))ci.cancel();}
+--- a/dev/hudinfo/mixin/CreativeNativeCatalogMixin.java
++++ b/dev/hudinfo/mixin/CreativeNativeCatalogMixin.java
+@@ -22,6 +22,2 @@
+     }
+-    @WrapOperation(method="extractTabButton",at=@At(value="INVOKE",target="Lnet/minecraft/client/gui/GuiGraphicsExtractor;blitSprite(Lcom/mojang/renderpearl/api/pipeline/RenderPipeline;Lnet/minecraft/resources/Identifier;IIII)V"))
+-    private void tab(GuiGraphicsExtractor g,RenderPipeline pipeline,Identifier sprite,int x,int y,int w,int h,Operation<Void> original){
+-        var a=CreativeNativeAdapter.get(this);if(a!=null&&a.truePresentation()){a.paintTab(g,x,y+(y<a.top()?-4:4),w,h,sprite.getPath().contains("selected")&&!sprite.getPath().contains("unselected"));return;}original.call(g,pipeline,sprite,x,y,w,h);
+-    }
+     @WrapOperation(method="extractBackground",at=@At(value="INVOKE",target="Lnet/minecraft/client/gui/GuiGraphicsExtractor;blitSprite(Lcom/mojang/renderpearl/api/pipeline/RenderPipeline;Lnet/minecraft/resources/Identifier;IIII)V"))
+--- a/dev/hudinfo/mixin/CreativeNativeCursorMixin.java
++++ b/dev/hudinfo/mixin/CreativeNativeCursorMixin.java
+@@ -10,3 +10,3 @@
+ public abstract class CreativeNativeCursorMixin {
+-    @WrapMethod(method="extractCarriedItem") private void carried(GuiGraphicsExtractor g,int x,int y,Operation<Void> original){var a=CreativeNativeAdapter.get(this);if(a==null||!a.rendering()){original.call(g,x,y);return;}g.pose().pushMatrix();try{a.inverse(g);original.call(g,a.mouseX(),a.mouseY());}finally{g.pose().popMatrix();}}
++    @WrapMethod(method="extractCarriedItem") private void carried(GuiGraphicsExtractor g,Operation<Void> original){var a=CreativeNativeAdapter.get(this);if(a==null||!a.rendering()){original.call(g);return;}g.pose().pushMatrix();try{a.inverse(g);dev.hudinfo.platform.Frame.at(g,a.mouseX(),a.mouseY(),()->original.call(g));}finally{g.pose().popMatrix();}}
+ }
+--- a/dev/hudinfo/mixin/CreativeNativeSlotsMixin.java
++++ b/dev/hudinfo/mixin/CreativeNativeSlotsMixin.java
+@@ -14,7 +14,2 @@
+ public abstract class CreativeNativeSlotsMixin {
+-    @Shadow protected Slot hoveredSlot;
+-    @WrapMethod(method="extractSlot") private void slot(GuiGraphicsExtractor g,Slot slot,int x,int y,Operation<Void> original){var a=CreativeNativeAdapter.get(this);if(a==null||!a.moved(slot)){if(a!=null&&a.truePresentation())a.decorateSlot(g,slot,slot==hoveredSlot);original.call(g,slot,x,y);return;}g.pose().pushMatrix();try{a.slotTransform(g,slot);var screen=(net.fabricmc.fabric.api.client.creativetab.v1.FabricCreativeModeInventoryScreen)this;if(a.truePresentation())a.paintWell(g,slot.x-1,slot.y-1,18,18,a.plan().type()==net.minecraft.world.item.CreativeModeTab.Type.INVENTORY&&slot.index==46);else g.blit(net.minecraft.client.renderer.RenderPipelines.GUI_TEXTURED,screen.getSelectedTab().getBackgroundTexture(),slot.x-1,slot.y-1,(float)(slot.x-1),(float)(slot.y-1),18,18,256,256);a.decorateSlot(g,slot,slot==hoveredSlot);original.call(g,slot,x,y);}finally{g.pose().popMatrix();}}
+-    @WrapMethod(method={"extractSlotHighlightBack","extractSlotHighlightFront"}) private void highlight(GuiGraphicsExtractor g,Operation<Void> original){var a=CreativeNativeAdapter.get(this);if(a==null||hoveredSlot==null||!a.moved(hoveredSlot)){original.call(g);return;}g.pose().pushMatrix();try{a.slotTransform(g,hoveredSlot);original.call(g);}finally{g.pose().popMatrix();}}
+-    @Inject(method="isHovering(Lnet/minecraft/world/inventory/Slot;DD)Z",at=@At("HEAD"),cancellable=true)
+-    private void hover(Slot slot,double x,double y,CallbackInfoReturnable<Boolean> ci){var a=CreativeNativeAdapter.get(this);if(a!=null&&a.rendering()&&a.moved(slot))ci.setReturnValue(a.hover(slot));}
+     @WrapMethod(method="isHovering(IIIIDD)Z") private boolean trash(int x,int y,int width,int height,double mouseX,double mouseY,Operation<Boolean> original){var a=CreativeNativeAdapter.get(this);if(a!=null&&a.rendering()&&a.trashMoved()&&x==173&&y==112&&width==16&&height==16)return a.trashHover();return original.call(x,y,width,height,mouseX,mouseY);}
+--- a/dev/hudinfo/mixin/CreativeProtectionControlsMixin.java
++++ b/dev/hudinfo/mixin/CreativeProtectionControlsMixin.java
+@@ -17,3 +17,3 @@
+  @Inject(method="slotClicked",at=@At("HEAD"),cancellable=true)
+- private void guardedCreative(Slot slot,int id,int button,ContainerInput action,CallbackInfo ci){if(InventoryProtection.vetoCreative((CreativeModeInventoryScreen)(Object)this,slot,id,button,action))ci.cancel();}
++ private void guardedCreative(net.minecraft.client.gui.components.inventory.SlotWidget widget,int id,int button,ContainerInput action,CallbackInfo ci){Slot slot=widget==null?null:widget.slot();if(InventoryProtection.vetoCreative((CreativeModeInventoryScreen)(Object)this,slot,id,button,action))ci.cancel();}
+  @Inject(method="mouseClicked",at=@At("HEAD"),cancellable=true)private void press(MouseButtonEvent e,boolean twice,CallbackInfoReturnable<Boolean> ci){if(ProtectionControls.press((AbstractContainerScreen<?>)(Object)this,e))ci.setReturnValue(true);}
+--- a/dev/hudinfo/mixin/CreativeScreenMixin.java
++++ b/dev/hudinfo/mixin/CreativeScreenMixin.java
+@@ -18,8 +18,21 @@
+     @Shadow private boolean scrolling;
+-    @Shadow private int getTabX(net.minecraft.world.item.CreativeModeTab tab){throw new AssertionError();}
+-    @Shadow private int getTabY(net.minecraft.world.item.CreativeModeTab tab){throw new AssertionError();}
+-    public dev.hudinfo.inventory.preview.PreviewLayout.Rect hudinfo$tabBounds(net.minecraft.world.item.CreativeModeTab tab){return new dev.hudinfo.inventory.preview.PreviewLayout.Rect(getTabX(tab),getTabY(tab),26,32);}
+-    @Shadow protected abstract boolean checkTabClicked(net.minecraft.world.item.CreativeModeTab tab,double x,double y);
++    @Shadow private net.minecraft.client.gui.components.tabs.TabNavigationBar tabBarTop;
++    @Shadow private net.minecraft.client.gui.components.tabs.TabNavigationBar tabBarBottom;
++    @Unique private net.minecraft.client.gui.components.TabButton hudinfo$tab(net.minecraft.world.item.CreativeModeTab tab) {
++        var bar = tab.row() == net.minecraft.world.item.CreativeModeTab.Row.TOP ? tabBarTop : tabBarBottom;
++        if (bar != null) for (var child : bar.children()) {
++            if (child instanceof net.minecraft.client.gui.components.TabButton button
++                && button.tab() instanceof TabIdentity identity && identity.archui$tab() == tab) return button;
++        }
++        return null;
++    }
++    public dev.hudinfo.inventory.preview.PreviewLayout.Rect hudinfo$tabBounds(net.minecraft.world.item.CreativeModeTab tab) {
++        var button = hudinfo$tab(tab);
++        if (button == null) return new dev.hudinfo.inventory.preview.PreviewLayout.Rect(0,0,0,0);
++        var access = (InventoryScreenAccess)this;
++        return new dev.hudinfo.inventory.preview.PreviewLayout.Rect(button.getX() - access.hudinfo$left(),
++            button.getY() - access.hudinfo$top(), button.getWidth(), button.getHeight());
++    }
+     @Unique private boolean hudinfo$cancelRelease;
+-    @Shadow protected abstract void slotClicked(Slot slot,int id,int button,ContainerInput action);
++    @Shadow protected abstract void slotClicked(net.minecraft.client.gui.components.inventory.SlotWidget slot,int id,int button,ContainerInput action);
+     @Unique private long hudinfo$generation;
+@@ -39,6 +52,9 @@
+     }
+-    public void hudinfo$creativeClick(Slot slot,int button,ContainerInput action){slotClicked(slot,slot.index,button,action);}
++    public void hudinfo$creativeClick(Slot slot, int button, ContainerInput action) {
++        var widget = ((InventoryScreenAccess)this).hudinfo$widget(slot);
++        if (widget != null) slotClicked(widget,slot.index,button,action);
++    }
+     public void hudinfo$cancelWidgets(){scrolling=false;}
+     public void hudinfo$cancelledRelease(boolean value){hudinfo$cancelRelease=value;}
+-    public boolean hudinfo$tabAt(double x,double y){for(var tab:((net.fabricmc.fabric.api.client.creativetab.v1.FabricCreativeModeInventoryScreen)this).getTabsOnPage(((net.fabricmc.fabric.api.client.creativetab.v1.FabricCreativeModeInventoryScreen)this).getCurrentPage()))if(checkTabClicked(tab,x,y))return true;return false;}
++    public boolean hudinfo$tabAt(double x,double y){for(var tab:((net.fabricmc.fabric.api.client.creativetab.v1.FabricCreativeModeInventoryScreen)this).getTabsOnPage(((net.fabricmc.fabric.api.client.creativetab.v1.FabricCreativeModeInventoryScreen)this).getCurrentPage()))if(hudinfo$tabBounds(tab).contains(x,y))return true;return false;}
+     @Inject(method="mouseReleased",at=@At("HEAD"),cancellable=true)
+--- a/dev/hudinfo/mixin/InventoryScreenAccess.java
++++ b/dev/hudinfo/mixin/InventoryScreenAccess.java
+@@ -9,7 +9,10 @@
+ 
+-/** 26.3 exposes neither native bounds nor gesture cancellation. No rendering or slot mutation hooks. */
++import net.minecraft.client.gui.components.inventory.SlotGroup;
++import net.minecraft.client.gui.components.inventory.SlotWidget;
++
++/** Resolve against the current widget list. Never retain widgets over reinitialization. */
+ @Mixin(AbstractContainerScreen.class)
+-public interface InventoryScreenAccess {
+-    @Invoker("onStopHovering") void hudinfo$endHover(Slot slot);
+-    @Invoker("getHoveredSlot") Slot hudinfo$slotAt(double x,double y);
++public interface InventoryScreenAccess extends dev.hudinfo.platform.SlotLookup {
++    @Accessor("slotGroups") java.util.List<SlotGroup> hudinfo$groups();
++    @Invoker("getHoveredSlot") SlotWidget hudinfo$currentWidget();
+     @Accessor("leftPos") int hudinfo$left();
+@@ -20,9 +23,6 @@
+     @Accessor("titleLabelY") int hudinfo$titleLabelY();
+-    @Accessor("hoveredSlot") Slot hudinfo$hoveredSlot();
+-    @Accessor("hoveredSlot") void hudinfo$hoveredSlot(Slot value);
+     @Accessor("isQuickCrafting") void hudinfo$quickCrafting(boolean value);
+     @Accessor("isQuickCrafting") boolean hudinfo$quickCrafting();
+-    @Accessor("quickCraftSlots") Set<Slot> hudinfo$quickCraftSlots();
+-    @Invoker("shouldAddSlotToQuickCraft")
+-    boolean hudinfo$canAddQuickCraftSlot(Slot slot, net.minecraft.world.item.ItemStack carried);
++    @Accessor("quickCraftSlots") Set<SlotWidget> hudinfo$quickCraftSlots();
++    @Invoker("shouldAddSlotToQuickCraft") boolean hudinfo$mayCraft(SlotWidget button, net.minecraft.world.item.ItemStack carried, boolean handled);
+     @Accessor("quickCraftingButton") int hudinfo$quickCraftButton();
+@@ -31,3 +31,3 @@
+     @Accessor("skipNextRelease") void hudinfo$skipRelease(boolean value);
+-    @Accessor("lastClickSlot") void hudinfo$lastClickSlot(Slot value);
++    @Accessor("lastClickSlotWidget") void hudinfo$lastClickWidget(SlotWidget value);
+ }
+--- a/dev/hudinfo/mixin/ItemTooltipPresentationMixin.java
++++ b/dev/hudinfo/mixin/ItemTooltipPresentationMixin.java
+@@ -7,8 +7,8 @@
+  @Unique private final Map<List<ClientTooltipComponent>,TooltipPresentation.Request> hudinfo$requests=new IdentityHashMap<>();
+- @WrapMethod(method="setTooltipForNextFrame(Lnet/minecraft/client/gui/Font;Ljava/util/List;Ljava/util/Optional;IILnet/minecraft/resources/Identifier;Z)V")
+- private void hudinfo$bind(Font font,List<Component> lines,Optional<TooltipComponent> image,int x,int y,Identifier style,boolean flag,Operation<Void> original){var request=TooltipPresentation.claim(lines);hudinfo$pending=request;try{boolean known=request!=null&&!request.foreignText()&&style==null&&image.map(v->v.getClass()==BundleContents.class).orElse(true);original.call(font,known?TooltipPresentation.structured(lines,TooltipPresentation.options(),request.stack()):lines,image,x,y,style,flag);}finally{hudinfo$pending=null;}}
+- @Inject(method="setTooltipForNextFrameInternal(Lnet/minecraft/client/gui/Font;Ljava/util/List;IILnet/minecraft/client/gui/screens/inventory/tooltip/ClientTooltipPositioner;Lnet/minecraft/resources/Identifier;ZZ)V",at=@At("HEAD"))
+- private void hudinfo$list(Font f,List<ClientTooltipComponent> lines,int x,int y,ClientTooltipPositioner p,Identifier style,boolean a,boolean b,CallbackInfo ci){hudinfo$requests.clear();if(hudinfo$pending!=null)hudinfo$requests.put(lines,hudinfo$pending);}
++ @WrapMethod(method="setTooltipForNextFrame(Lnet/minecraft/client/gui/Font;Ljava/util/List;Ljava/util/Optional;Lnet/minecraft/client/gui/screens/inventory/tooltip/ClientTooltipPositioner;IIZLnet/minecraft/resources/Identifier;I)V")
++ private void hudinfo$bind(Font font,List<Component> lines,Optional<TooltipComponent> image,ClientTooltipPositioner positioner,int x,int y,boolean flag,Identifier style,int spacing,Operation<Void> original){var request=TooltipPresentation.claim(lines);hudinfo$pending=request;try{boolean known=request!=null&&!request.foreignText()&&style==null&&image.map(v->v.getClass()==BundleContents.class).orElse(true);original.call(font,known?TooltipPresentation.structured(lines,TooltipPresentation.options(),request.stack()):lines,image,positioner,x,y,flag,style,spacing);}finally{hudinfo$pending=null;}}
++ @Inject(method="setTooltipForNextFrameInternal(Lnet/minecraft/client/gui/Font;Ljava/util/List;IILnet/minecraft/client/gui/screens/inventory/tooltip/ClientTooltipPositioner;Lnet/minecraft/resources/Identifier;ZI)V",at=@At("HEAD"))
++ private void hudinfo$list(Font f,List<ClientTooltipComponent> lines,int x,int y,ClientTooltipPositioner p,Identifier style,boolean a,int spacing,CallbackInfo ci){hudinfo$requests.clear();if(hudinfo$pending!=null)hudinfo$requests.put(lines,hudinfo$pending);}
+  @Inject(method="tooltip",at=@At("HEAD"),cancellable=true)
+- private void hudinfo$present(Font f,List<ClientTooltipComponent> lines,int x,int y,ClientTooltipPositioner p,Identifier style,boolean flag,CallbackInfo ci){var r=hudinfo$requests.remove(lines);if(TooltipPresentation.render((GuiGraphicsExtractor)(Object)this,f,lines,x,y,p,style,r))ci.cancel();}
++ private void hudinfo$present(Font f,List<ClientTooltipComponent> lines,int x,int y,ClientTooltipPositioner p,Identifier style,int spacing,CallbackInfo ci){var r=hudinfo$requests.remove(lines);if(TooltipPresentation.render((GuiGraphicsExtractor)(Object)this,f,lines,x,y,p,style,r))ci.cancel();}
+     @com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation(method="tooltip",
+--- a/dev/hudinfo/mixin/ListScreenOriginsMixin.java
++++ b/dev/hudinfo/mixin/ListScreenOriginsMixin.java
+@@ -9,3 +9,3 @@
+  @WrapOperation(method="init",at=@At(value="NEW",target="net/minecraft/client/gui/components/EditBox"),require=0)private EditBox hudinfo$edit(net.minecraft.client.gui.Font font,int x,int y,int w,int h,Component text,Operation<EditBox> original){var e=original.call(font,x,y,w,h,text);hudinfo$origins.add(e);return e;}
+- @WrapOperation(method="init",at=@At(value="INVOKE",target="Lnet/minecraft/client/gui/components/CycleButton$Builder;create(IIIILnet/minecraft/network/chat/Component;Lnet/minecraft/client/gui/components/CycleButton$OnValueChange;)Lnet/minecraft/client/gui/components/CycleButton;"),require=0)private CycleButton hudinfo$cycle(CycleButton.Builder b,int x,int y,int w,int h,Component text,CycleButton.OnValueChange callback,Operation<CycleButton> original){var e=original.call(b,x,y,w,h,text,callback);hudinfo$origins.add(e);return e;}
++ @WrapOperation(method="init",at=@At(value="INVOKE",target="Lnet/minecraft/client/gui/components/CycleButton$Builder;create(IIIILnet/minecraft/network/chat/Component;Lnet/minecraft/client/gui/components/AbstractCycleButton$OnValueChange;)Lnet/minecraft/client/gui/components/CycleButton;"),require=0)private CycleButton hudinfo$cycle(CycleButton.Builder b,int x,int y,int w,int h,Component text,net.minecraft.client.gui.components.AbstractCycleButton.OnValueChange callback,Operation<CycleButton> original){var e=original.call(b,x,y,w,h,text,callback);hudinfo$origins.add(e);return e;}
+ }
+--- a/dev/hudinfo/mixin/MenuTitlePresentationMixin.java
++++ b/dev/hudinfo/mixin/MenuTitlePresentationMixin.java
+@@ -4,3 +4,3 @@
+  @Shadow private boolean fading;
+- @WrapOperation(method="extractRenderState",at=@At(value="INVOKE",target="Lnet/minecraft/client/gui/screens/TitleScreen;extractPanorama(Lnet/minecraft/client/gui/GuiGraphicsExtractor;F)V"))private void hudinfo$backgroundSource(TitleScreen screen,GuiGraphicsExtractor g,float alpha,Operation<Void> original){var binding=NativeMenus.binding(screen);if(binding==null||!binding.replacesBackground())original.call(screen,g,alpha);}
++ @WrapOperation(method="extractRenderState",at=@At(value="INVOKE",target="Lnet/minecraft/client/gui/screens/TitleScreen;extractPanorama(Lnet/minecraft/client/gui/GuiGraphicsExtractor;)V"))private void hudinfo$backgroundSource(TitleScreen screen,GuiGraphicsExtractor g,Operation<Void> original){var binding=NativeMenus.binding(screen);if(binding==null||!binding.replacesBackground())original.call(screen,g);}
+ 
+--- a/dev/hudinfo/mixin/MerchantScrollAccess.java
++++ b/dev/hudinfo/mixin/MerchantScrollAccess.java
+@@ -7,5 +7,4 @@
+ @Mixin(MerchantScreen.class)
+-public interface MerchantScrollAccess {
+-    @Accessor("scrollOff") int hudinfo$merchantScroll();
+-    @Accessor("scrollOff") void hudinfo$merchantScroll(int row);
++public interface MerchantScrollAccess extends dev.hudinfo.platform.TradeViewport {
++    @Accessor("tradeArea") net.minecraft.client.gui.components.ScrollableLayout hudinfo$trades();
+ }
+--- a/dev/hudinfo/mixin/NativeGhostSlotsMixin.java
++++ b/dev/hudinfo/mixin/NativeGhostSlotsMixin.java
+@@ -17,3 +17,3 @@
+     @WrapOperation(method="extractRenderState",at=@At(value="INVOKE",target="Lit/unimi/dsi/fastutil/objects/Reference2ObjectMap;forEach(Ljava/util/function/BiConsumer;)V"))
+-    private void slots(Reference2ObjectMap<Slot,Object> slots,BiConsumer<Slot,Object> consumer,Operation<Void> original,GuiGraphicsExtractor g,Minecraft mc,boolean bigger){
++    private void slots(Reference2ObjectMap<Slot,Object> slots,BiConsumer<Slot,Object> consumer,Operation<Void> original,GuiGraphicsExtractor g,int left,int top,Minecraft mc,boolean bigger){
+         var container=dev.hudinfo.inventory.container.ContainerScreenAdapter.get(mc.gui.screen());if(container!=null&&container.custom()&&!slots.isEmpty()){original.call(slots,(BiConsumer<Slot,Object>)(slot,value)->{if(!container.moved(slot)){consumer.accept(slot,value);return;}g.pose().pushMatrix();try{container.transform(g,slot);consumer.accept(slot,value);}finally{g.pose().popMatrix();}});return;}var a=NativeSlotAdapter.get(mc.gui.screen());if(a==null||!a.active()||slots.isEmpty()){original.call(slots,consumer);return;}
+--- a/dev/hudinfo/mixin/NativeSlotBackgroundMixin.java
++++ b/dev/hudinfo/mixin/NativeSlotBackgroundMixin.java
+@@ -28,6 +28,6 @@
+     @org.spongepowered.asm.mixin.Unique private int ownerModelBackground(){var p=dev.hudinfo.inventory.studio.SurvivalPresentation.get(this);return p!=null&&p.active()?p.modelBackground():0xFF000000;}
+-    @WrapOperation(method="extractBackground",at=@At(value="INVOKE",target="Lnet/minecraft/client/gui/screens/inventory/InventoryScreen;extractEntityInInventoryFollowsMouse(Lnet/minecraft/client/gui/GuiGraphicsExtractor;IIIIIFFFLnet/minecraft/world/entity/LivingEntity;)V"))
+-    private void model(GuiGraphicsExtractor g,int x1,int y1,int x2,int y2,int size,float offset,float mx,float my,LivingEntity player,Operation<Void> original){
+-        var a=NativeSlotAdapter.get(this);var r=a==null?null:a.part(Part.MODEL);if(r==null){original.call(g,x1,y1,x2,y2,size,offset,mx,my,player);return;}if(!a.modelVisible())return;
+-        g.pose().pushMatrix();try{g.enableScissor(r.x(),r.y(),r.x()+r.width(),r.y()+r.height());try{g.fill(r.x(),r.y(),r.x()+r.width(),r.y()+r.height(),ownerModelBackground());original.call(g,r.x(),r.y(),r.x()+r.width(),r.y()+r.height(),(int)Math.round(30*a.modelScale()),offset,mx,my,player);}finally{g.disableScissor();}}finally{g.pose().popMatrix();}
++    @WrapOperation(method="extractBackground",at=@At(value="INVOKE",target="Lnet/minecraft/client/gui/screens/social/EntityPortraitWidget;extractEntityInInventoryFollowsMouse(Lnet/minecraft/client/gui/GuiGraphicsExtractor;IIIIFFLnet/minecraft/world/entity/Entity;)V"))
++    private void model(GuiGraphicsExtractor g,int x1,int y1,int x2,int y2,float size,float offset,net.minecraft.world.entity.Entity player,Operation<Void> original){
++        var a=NativeSlotAdapter.get(this);var r=a==null?null:a.part(Part.MODEL);if(r==null){original.call(g,x1,y1,x2,y2,size,offset,player);return;}if(!a.modelVisible())return;
++        g.pose().pushMatrix();try{g.enableScissor(r.x(),r.y(),r.x()+r.width(),r.y()+r.height());try{g.fill(r.x(),r.y(),r.x()+r.width(),r.y()+r.height(),ownerModelBackground());original.call(g,r.x(),r.y(),r.x()+r.width(),r.y()+r.height(),(float)(30*a.modelScale()),offset,player);}finally{g.disableScissor();}}finally{g.pose().popMatrix();}
+     }
+--- a/dev/hudinfo/mixin/NativeSlotScreenMixin.java
++++ b/dev/hudinfo/mixin/NativeSlotScreenMixin.java
+@@ -17,20 +17,6 @@
+ public abstract class NativeSlotScreenMixin {
+-    @Shadow protected Slot hoveredSlot;
+-    @Shadow private Slot getHoveredSlot(double x,double y){throw new AssertionError();}
+-    @WrapMethod(method="extractSlot")
+-    private void slot(GuiGraphicsExtractor g,Slot slot,int mx,int my,Operation<Void> original){
+-        var a=NativeSlotAdapter.get(this);if(a==null||a.box(slot)==null){original.call(g,slot,mx,my);return;}if(!a.visible(slot))return;
+-        g.pose().pushMatrix();try{a.transform(g,slot);a.well(g,slot,slot==hoveredSlot);original.call(g,slot,mx,my);}finally{g.pose().popMatrix();}
+-    }
+-    @WrapMethod(method={"extractSlotHighlightBack","extractSlotHighlightFront"})
+-    private void highlight(GuiGraphicsExtractor g,Operation<Void> original){
+-        var a=NativeSlotAdapter.get(this);if(a==null||a.box(hoveredSlot)==null){original.call(g);return;}
+-        g.pose().pushMatrix();try{a.transform(g,hoveredSlot);original.call(g);}finally{g.pose().popMatrix();}
+-    }
+-    @Inject(method="isHovering(Lnet/minecraft/world/inventory/Slot;DD)Z",at=@At("HEAD"),cancellable=true)
+-    private void hover(Slot slot,double x,double y,CallbackInfoReturnable<Boolean> cir){var a=NativeSlotAdapter.get(this);if(a!=null&&a.box(slot)!=null){var r=a.bounds(slot);cir.setReturnValue(r!=null&&r.contains(x,y));}}
+-    @WrapOperation(method={"mouseClicked","mouseReleased"},at=@At(value="INVOKE",target="Lnet/minecraft/client/gui/screens/inventory/AbstractContainerScreen;hasClickedOutside(DDII)Z"))
+-    private boolean outside(AbstractContainerScreen<?> screen,double x,double y,int left,int top,Operation<Boolean> original){var a=NativeSlotAdapter.get(this);return a!=null&&a.contains(x,y)?false:original.call(screen,x,y,left,top);}
++    @WrapOperation(method={"mouseClicked","mouseReleased"},at=@At(value="INVOKE",target="Lnet/minecraft/client/gui/screens/inventory/AbstractContainerScreen;hasClickedOutside(DD)Z"))
++    private boolean outside(AbstractContainerScreen<?> screen,double x,double y,Operation<Boolean> original){var a=NativeSlotAdapter.get(this);return a!=null&&a.contains(x,y)?false:original.call(screen,x,y);}
+     @WrapMethod(method="mouseClicked")
+-    private boolean press(MouseButtonEvent e,boolean twice,Operation<Boolean> original){var a=NativeSlotAdapter.get(this);if(a!=null){a.prepare();a.begin();if(!a.canOperate()||(a.retired(e.x(),e.y())||a.decoration(e.x(),e.y()))){a.cancel();return true;}if(a.active())hoveredSlot=getHoveredSlot(e.x(),e.y());}boolean result=original.call(e,twice);if(a!=null)a.afterPress();return result;}
++    private boolean press(MouseButtonEvent e,boolean twice,Operation<Boolean> original){var a=NativeSlotAdapter.get(this);if(a!=null){a.prepare();a.begin();if(!a.canOperate()||(a.retired(e.x(),e.y())||a.decoration(e.x(),e.y()))){a.cancel();return true;}}boolean result=original.call(e,twice);if(a!=null)a.afterPress();return result;}
+     @WrapMethod(method="mouseDragged")
+@@ -40,6 +26,3 @@
+     @Inject(method="keyPressed",at=@At("HEAD"),cancellable=true)
+-    private void key(KeyEvent e,CallbackInfoReturnable<Boolean> cir){var a=NativeSlotAdapter.get(this);if(a==null)return;a.prepare();if(!a.canOperate()&&e.key()!=com.mojang.blaze3d.platform.InputConstants.KEY_ESCAPE){cir.setReturnValue(true);return;}refreshHover();if(!a.active())return;if(a.holding()){a.cancel();if(e.key()!=com.mojang.blaze3d.platform.InputConstants.KEY_ESCAPE)cir.setReturnValue(true);}}
+-    @Inject(method="mouseScrolled",at=@At("HEAD"),cancellable=true)
+-    private void scroll(double x,double y,double h,double v,CallbackInfoReturnable<Boolean> cir){var a=NativeSlotAdapter.get(this);if(a==null)return;a.prepare();if(!a.canOperate()||a.holding()){a.cancel();cir.setReturnValue(true);return;}if(a.active())hoveredSlot=getHoveredSlot(x,y);}
+-    @Unique private void refreshHover(){var c=Minecraft.getInstance();var s=c.gui.screen();hoveredSlot=getHoveredSlot(c.mouseHandler.xpos()*s.width/c.getWindow().getWidth(),c.mouseHandler.ypos()*s.height/c.getWindow().getHeight());}
++    private void key(KeyEvent e,CallbackInfoReturnable<Boolean> cir){var a=NativeSlotAdapter.get(this);if(a==null)return;a.prepare();if(!a.canOperate()&&e.key()!=com.mojang.blaze3d.platform.InputConstants.KEY_ESCAPE){cir.setReturnValue(true);return;}if(!a.active())return;if(a.holding()){a.cancel();if(e.key()!=com.mojang.blaze3d.platform.InputConstants.KEY_ESCAPE)cir.setReturnValue(true);}}
+ }
+--- a/dev/hudinfo/mixin/NativeWidgetScreenMixin.java
++++ b/dev/hudinfo/mixin/NativeWidgetScreenMixin.java
+@@ -14,13 +14,13 @@
+ public abstract class NativeWidgetScreenMixin {
+-    @WrapOperation(method="extractRenderState",at=@At(value="INVOKE",target="Lnet/minecraft/client/gui/components/Renderable;extractRenderState(Lnet/minecraft/client/gui/GuiGraphicsExtractor;IIF)V"))
+-    private void foreignWidget(net.minecraft.client.gui.components.Renderable child,GuiGraphicsExtractor g,int x,int y,float delta,Operation<Void> original){var creative=CreativeNativeAdapter.get(this);var creativeOwner=dev.hudinfo.inventory.creative.CreativeScreenAdapter.current(this);if(creative!=null&&creative.rendering()&&creativeOwner.floatingControl(child)){g.pose().pushMatrix();try{creative.inverse(g);original.call(child,g,creative.mouseX(),creative.mouseY(),delta);}finally{g.pose().popMatrix();}return;}var a=ContainerScreenAdapter.get(this);var survival=dev.hudinfo.inventory.studio.SurvivalPresentation.get(this);var scope=survival!=null?survival.beginWidget(child):a==null?dev.hudinfo.inventory.container.ClientSortPresentationBridge.NONE:a.presentation().beginWidget(child);boolean projected=a!=null&&a.widgets().rendering()&&(scope!=dev.hudinfo.inventory.container.ClientSortPresentationBridge.NONE||dev.hudinfo.nearby.NearbyPanel.owns(child)||child instanceof dev.hudinfo.inventory.container.PresentationSwitchButton||dev.hudinfo.HudInfoClient.instance().inventoryInfo().preview().browser().knownEntryBounds(a.screen(),child)!=null);
++    @WrapOperation(method="extractRenderState",at=@At(value="INVOKE",target="Lnet/minecraft/client/gui/components/Renderable;extractRenderState(Lnet/minecraft/client/gui/GuiGraphicsExtractor;)V"))
++    private void foreignWidget(net.minecraft.client.gui.components.Renderable child,GuiGraphicsExtractor g,Operation<Void> original){int x=g.mouseX(),y=g.mouseY();var creative=CreativeNativeAdapter.get(this);var creativeOwner=dev.hudinfo.inventory.creative.CreativeScreenAdapter.current(this);if(creative!=null&&creative.rendering()&&creativeOwner.floatingControl(child)){g.pose().pushMatrix();try{creative.inverse(g);dev.hudinfo.platform.Frame.at(g,creative.mouseX(),creative.mouseY(),()->original.call(child,g));}finally{g.pose().popMatrix();}return;}var a=ContainerScreenAdapter.get(this);var survival=dev.hudinfo.inventory.studio.SurvivalPresentation.get(this);var scope=survival!=null?survival.beginWidget(child):a==null?dev.hudinfo.inventory.container.ClientSortPresentationBridge.NONE:a.presentation().beginWidget(child);boolean projected=a!=null&&a.widgets().rendering()&&(scope!=dev.hudinfo.inventory.container.ClientSortPresentationBridge.NONE||dev.hudinfo.nearby.NearbyPanel.owns(child)||child instanceof dev.hudinfo.inventory.container.PresentationSwitchButton||dev.hudinfo.HudInfoClient.instance().inventoryInfo().preview().browser().knownEntryBounds(a.screen(),child)!=null);
+         if(projected){g.pose().pushMatrix();a.widgets().inverse(g);}
+-        try{if(child instanceof net.minecraft.client.gui.components.ImageButton book&&((survival!=null&&survival.active()&&survival.recipeControl(child))||(a!=null&&a.presentation().active()&&a.widgets().rendering()&&!dev.hudinfo.inventory.container.ClientSortPresentationBridge.recognized(child)))){original.call(child,g,x,y,delta);var st=survival!=null&&survival.active()?dev.hudinfo.HudInfoClient.instance().inventoryInfo().style(dev.hudinfo.inventory.studio.InventoryPart.GRID):a.presentationStyle();dev.hudinfo.theme.NativeSurface.button(g,book.getX(),book.getY(),book.getWidth(),book.getHeight(),st,survival!=null&&survival.active()?dev.hudinfo.HudInfoClient.instance().inventoryInfo().settings().layout.opacity:a.presentationOpacity(),book.isHoveredOrFocused(),false,book.active);dev.hudinfo.theme.NativeGlyph.book(g,book.getX()+(book.getWidth()-12)/2,book.getY()+(book.getHeight()-12)/2,dev.hudinfo.theme.ThemeStyle.argb(st.accent,book.active?1:.45));}else if(a!=null&&a.presentation().active()&&a.widgets().rendering()&&child instanceof net.minecraft.client.gui.components.EditBox field){var st=a.presentationStyle();boolean bordered=field.getInnerWidth()!=field.getWidth();var edge=dev.hudinfo.theme.ThemeStyle.argb(field.isFocused()?st.accent:st.border,1);dev.hudinfo.theme.NativeSurface.panel(g,field.getX()-2,field.getY()-2,field.getWidth()+4,field.getHeight()+4,dev.hudinfo.theme.ThemeStyle.argb(st.background,1),edge,edge,false);if(field.isFocused())g.outline(field.getX()-2,field.getY()-2,field.getWidth()+4,field.getHeight()+4,edge);field.setBordered(false);try{original.call(child,g,x,y,delta);}finally{field.setBordered(bordered);}}else original.call(child,g,projected?a.widgets().mouseX():x,projected?a.widgets().mouseY():y,delta);}finally{if(projected)g.pose().popMatrix();scope.close();}}
+-    @WrapOperation(method="extractRenderStateWithTooltipAndSubtitles",at=@At(value="INVOKE",target="Lnet/minecraft/client/gui/screens/Screen;extractBackground(Lnet/minecraft/client/gui/GuiGraphicsExtractor;IIF)V"))
+-    private void background(Screen screen,GuiGraphicsExtractor g,int x,int y,float delta,Operation<Void> original){var creative=CreativeNativeAdapter.get(screen);if(creative!=null&&creative.active()){creative.beginRender(x,y,true);g.pose().pushMatrix();try{creative.transform(g);original.call(screen,g,creative.nativeX(x),creative.nativeY(y),delta);}finally{g.pose().popMatrix();creative.endRender();}return;}var a=ContainerScreenAdapter.get(screen);if(a==null)returnCallBackground(screen,g,x,y,delta,original);else{a.prepare();var w=a.widgets();if(!w.active()){original.call(screen,g,x,y,delta);return;}w.beginRender(x,y,true);g.pose().pushMatrix();try{w.transform(g,false);original.call(screen,g,w.nativeX(x),w.nativeY(y),delta);}finally{g.pose().popMatrix();w.endRender();}}}
+-    private void returnCallBackground(Screen s,GuiGraphicsExtractor g,int x,int y,float delta,Operation<Void> original){original.call(s,g,x,y,delta);}
+-    @WrapOperation(method="extractRenderStateWithTooltipAndSubtitles",at=@At(value="INVOKE",target="Lnet/minecraft/client/gui/screens/Screen;extractRenderState(Lnet/minecraft/client/gui/GuiGraphicsExtractor;IIF)V"))
+-    private void foreground(Screen screen,GuiGraphicsExtractor g,int x,int y,float delta,Operation<Void> original){var creative=CreativeNativeAdapter.get(screen);if(creative!=null&&creative.active()){creative.beginRender(x,y,false);g.pose().pushMatrix();try{creative.transform(g);original.call(screen,g,creative.nativeX(x),creative.nativeY(y),delta);}finally{g.pose().popMatrix();creative.endRender();}return;}var a=ContainerScreenAdapter.get(screen);if(a==null||!a.widgets().active()){original.call(screen,g,x,y,delta);return;}var w=a.widgets();w.beginRender(x,y,false);try{original.call(screen,g,w.nativeX(x),w.nativeY(y),delta);}finally{w.endRender();}}
++        try{if(child instanceof net.minecraft.client.gui.components.ImageButton book&&((survival!=null&&survival.active()&&survival.recipeControl(child))||(a!=null&&a.presentation().active()&&a.widgets().rendering()&&!dev.hudinfo.inventory.container.ClientSortPresentationBridge.recognized(child)))){original.call(child,g);var st=survival!=null&&survival.active()?dev.hudinfo.HudInfoClient.instance().inventoryInfo().style(dev.hudinfo.inventory.studio.InventoryPart.GRID):a.presentationStyle();dev.hudinfo.theme.NativeSurface.button(g,book.getX(),book.getY(),book.getWidth(),book.getHeight(),st,survival!=null&&survival.active()?dev.hudinfo.HudInfoClient.instance().inventoryInfo().settings().layout.opacity:a.presentationOpacity(),book.isHoveredOrFocused(),false,book.active);dev.hudinfo.theme.NativeGlyph.book(g,book.getX()+(book.getWidth()-12)/2,book.getY()+(book.getHeight()-12)/2,dev.hudinfo.theme.ThemeStyle.argb(st.accent,book.active?1:.45));}else if(a!=null&&a.presentation().active()&&a.widgets().rendering()&&child instanceof net.minecraft.client.gui.components.EditBox field){var st=a.presentationStyle();boolean bordered=field.getInnerWidth()!=field.getWidth();var edge=dev.hudinfo.theme.ThemeStyle.argb(field.isFocused()?st.accent:st.border,1);dev.hudinfo.theme.NativeSurface.panel(g,field.getX()-2,field.getY()-2,field.getWidth()+4,field.getHeight()+4,dev.hudinfo.theme.ThemeStyle.argb(st.background,1),edge,edge,false);if(field.isFocused())g.outline(field.getX()-2,field.getY()-2,field.getWidth()+4,field.getHeight()+4,edge);field.setBordered(false);try{original.call(child,g);}finally{field.setBordered(bordered);}}else dev.hudinfo.platform.Frame.at(g,projected?a.widgets().mouseX():x,projected?a.widgets().mouseY():y,()->original.call(child,g));}finally{if(projected)g.pose().popMatrix();scope.close();}}
++    @WrapOperation(method="extractRenderStateWithTooltipAndSubtitles",at=@At(value="INVOKE",target="Lnet/minecraft/client/gui/screens/Screen;extractBackground(Lnet/minecraft/client/gui/GuiGraphicsExtractor;)V"))
++    private void background(Screen screen,GuiGraphicsExtractor g,Operation<Void> original){int x=g.mouseX(),y=g.mouseY();var creative=CreativeNativeAdapter.get(screen);if(creative!=null&&creative.active()){creative.beginRender(x,y,true);g.pose().pushMatrix();try{creative.transform(g);dev.hudinfo.platform.Frame.at(g,creative.nativeX(x),creative.nativeY(y),()->original.call(screen,g));}finally{g.pose().popMatrix();creative.endRender();}return;}var a=ContainerScreenAdapter.get(screen);if(a==null)returnCallBackground(screen,g,original);else{a.prepare();var w=a.widgets();if(!w.active()){original.call(screen,g);return;}w.beginRender(x,y,true);g.pose().pushMatrix();try{w.transform(g,false);dev.hudinfo.platform.Frame.at(g,w.nativeX(x),w.nativeY(y),()->original.call(screen,g));}finally{g.pose().popMatrix();w.endRender();}}}
++    private void returnCallBackground(Screen s,GuiGraphicsExtractor g,Operation<Void> original){int x=g.mouseX(),y=g.mouseY();original.call(s,g);}
++    @WrapOperation(method="extractRenderStateWithTooltipAndSubtitles",at=@At(value="INVOKE",target="Lnet/minecraft/client/gui/screens/Screen;extractRenderState(Lnet/minecraft/client/gui/GuiGraphicsExtractor;)V"))
++    private void foreground(Screen screen,GuiGraphicsExtractor g,Operation<Void> original){int x=g.mouseX(),y=g.mouseY();var creative=CreativeNativeAdapter.get(screen);if(creative!=null&&creative.active()){creative.beginRender(x,y,false);g.pose().pushMatrix();try{creative.transform(g);dev.hudinfo.platform.Frame.at(g,creative.nativeX(x),creative.nativeY(y),()->original.call(screen,g));}finally{g.pose().popMatrix();creative.endRender();}return;}var a=ContainerScreenAdapter.get(screen);if(a==null||!a.widgets().active()){original.call(screen,g);return;}var w=a.widgets();w.beginRender(x,y,false);try{dev.hudinfo.platform.Frame.at(g,w.nativeX(x),w.nativeY(y),()->original.call(screen,g));}finally{w.endRender();}}
+     @WrapMethod(method="extractBackground")
+-    private void backdrop(GuiGraphicsExtractor g,int x,int y,float delta,Operation<Void> original){var creative=CreativeNativeAdapter.get(this);if(creative!=null&&creative.background()){g.pose().pushMatrix();try{creative.inverse(g);original.call(g,creative.mouseX(),creative.mouseY(),delta);}finally{g.pose().popMatrix();}return;}var a=ContainerScreenAdapter.get(this);if(a==null||!a.widgets().background()){original.call(g,x,y,delta);return;}g.pose().pushMatrix();try{a.widgets().inverse(g);original.call(g,a.widgets().mouseX(),a.widgets().mouseY(),delta);if(a.presentation().active())a.backgroundsRoot(g);}finally{g.pose().popMatrix();}}
++    private void backdrop(GuiGraphicsExtractor g,Operation<Void> original){int x=g.mouseX(),y=g.mouseY();var creative=CreativeNativeAdapter.get(this);if(creative!=null&&creative.background()){g.pose().pushMatrix();try{creative.inverse(g);dev.hudinfo.platform.Frame.at(g,creative.mouseX(),creative.mouseY(),()->original.call(g));}finally{g.pose().popMatrix();}return;}var a=ContainerScreenAdapter.get(this);if(a==null||!a.widgets().background()){original.call(g);return;}g.pose().pushMatrix();try{a.widgets().inverse(g);dev.hudinfo.platform.Frame.at(g,a.widgets().mouseX(),a.widgets().mouseY(),()->original.call(g));if(a.presentation().active())a.backgroundsRoot(g);}finally{g.pose().popMatrix();}}
+ }
+--- a/dev/hudinfo/mixin/NativeWidgetScrollAccess.java
++++ b/dev/hudinfo/mixin/NativeWidgetScrollAccess.java
+@@ -6,4 +6,4 @@
+ 
+-/** The two audited selectors share this exact private gesture flag. */
+-@Mixin({StonecutterScreen.class,LoomScreen.class})
++/** End a native scroll capture when the presentation changes mid-gesture. */
++@Mixin(net.minecraft.client.gui.components.AbstractScrollArea.class)
+ public interface NativeWidgetScrollAccess {
+--- a/dev/hudinfo/mixin/PlayerTabPresentationMixin.java
++++ b/dev/hudinfo/mixin/PlayerTabPresentationMixin.java
+@@ -4,3 +4,3 @@
+ @Mixin(PlayerTabOverlay.class) abstract class PlayerTabPresentationMixin {
+- @Inject(method="extractRenderState",at=@At("HEAD"),cancellable=true) private void hudinfo$present(GuiGraphicsExtractor g,int width,Scoreboard board,Objective objective,CallbackInfo ci){var app=HudInfoClient.instance();if(app!=null&&((Object)this).getClass()==PlayerTabOverlay.class&&app.vanillaHud().panels().tabs().render(g))ci.cancel();}
++ @Inject(method="extractRenderState",at=@At("HEAD"),cancellable=true) private void hudinfo$present(GuiGraphicsExtractor g,CallbackInfo ci){var app=HudInfoClient.instance();if(app!=null&&((Object)this).getClass()==PlayerTabOverlay.class&&app.vanillaHud().panels().tabs().render(g))ci.cancel();}
+ }
+--- a/dev/hudinfo/mixin/ProtectionScreenMixin.java
++++ b/dev/hudinfo/mixin/ProtectionScreenMixin.java
+@@ -12,3 +12,2 @@
+  @Inject(method="extractContents",at=@At("TAIL")) private void draw(GuiGraphicsExtractor g,int x,int y,float delta,CallbackInfo ci){ProtectionControls.draw((AbstractContainerScreen<?>)(Object)this,g,x,y);}
+- @Inject(method="extractSlot",at=@At("TAIL")) private void slot(GuiGraphicsExtractor g,Slot slot,int x,int y,CallbackInfo ci){ProtectionControls.decorate(g,slot);}
+  @Inject(method="mouseClicked",at=@At("HEAD"),cancellable=true)private void press(MouseButtonEvent e,boolean twice,CallbackInfoReturnable<Boolean> ci){if(ProtectionControls.press((AbstractContainerScreen<?>)(Object)this,e))ci.setReturnValue(true);}
+--- a/dev/hudinfo/mixin/RecipeBookComponentMixin.java
++++ b/dev/hudinfo/mixin/RecipeBookComponentMixin.java
+@@ -18,4 +18,2 @@
+ public abstract class RecipeBookComponentMixin implements RecipeBookAccess {
+-    @Shadow private int getXOrigin(){throw new AssertionError();}
+-    @Shadow private int getYOrigin(){throw new AssertionError();}
+     @Shadow private boolean widthTooNarrow;
+@@ -24,3 +22,4 @@
+     @Shadow protected CycleButton<Boolean> filterButton;
+-    @Shadow @Final private List<RecipeBookTabButton> tabButtons;
++    @Shadow private net.minecraft.client.gui.components.tabs.TabNavigationBar tabBar;
++    @Shadow @Final private OverlayRecipeComponent overlay;
+     @Shadow @Final private RecipeBookPage recipeBookPage;
+@@ -28,18 +27,18 @@
+     @Unique private long hudinfo$revision;
+-    public int hudinfo$bookX(){return getXOrigin();}public int hudinfo$bookY(){return getYOrigin();}
++    public int hudinfo$bookX(){return ((net.minecraft.client.gui.components.AbstractWidget)(Object)this).getX();}
++    public int hudinfo$bookY(){return ((net.minecraft.client.gui.components.AbstractWidget)(Object)this).getY();}
+     public boolean hudinfo$narrow(){return widthTooNarrow;}public RecipeBookMenu hudinfo$bookMenu(){return menu;}
+     public EditBox hudinfo$bookSearch(){return searchBox;}public CycleButton<Boolean> hudinfo$bookFilter(){return filterButton;}
+-    public List<RecipeBookTabButton> hudinfo$bookTabs(){return tabButtons;}public RecipeBookPage hudinfo$bookPage(){return recipeBookPage;}
++    public List<ItemTabButton> hudinfo$bookTabs() {
++        if(tabBar==null) return List.of();
++        return tabBar.children().stream().filter(ItemTabButton.class::isInstance).map(ItemTabButton.class::cast).toList();
++    }
++    public RecipeBookPage hudinfo$bookPage(){return recipeBookPage;}
++    public OverlayRecipeComponent hudinfo$currentOverlay(){return overlay;}
+     public long hudinfo$bookRevision(){return hudinfo$revision;}public void hudinfo$bookIgnoreText(boolean value){ignoreTextInput=value;}
+-    @Inject(method={"initVisuals","updateCollections","replaceSelected","recipesUpdated","fillGhostRecipe(Lnet/minecraft/world/item/crafting/display/RecipeDisplay;)V"},at=@At("RETURN"))
++    @Inject(method={"initVisuals","updateCollections","updateTabs","recipesUpdated","fillGhostRecipe(Lnet/minecraft/world/item/crafting/display/RecipeDisplay;)V"},at=@At("RETURN"))
+     private void changed(CallbackInfo ci){hudinfo$revision++;}
+-    @WrapMethod(method="extractRenderState")
+-    private void render(GuiGraphicsExtractor g,int x,int y,float delta,Operation<Void> original){var a=RecipeBookAdapter.component(this);if(a==null||!a.active()){original.call(g,x,y,delta);return;}a.beginRender(x,y,false);g.pose().pushMatrix();try{a.transform(g);original.call(g,a.nativeX(a.mouseX()),a.nativeY(a.mouseY()),delta);}finally{g.pose().popMatrix();a.endRender();}}
+-    @WrapMethod(method="extractTooltip")
+-    private void tooltip(GuiGraphicsExtractor g,int x,int y,Slot slot,Operation<Void> original){var a=RecipeBookAdapter.component(this);if(a==null||!a.active()){original.call(g,x,y,slot);return;}a.beginRender(x,y,true);try{original.call(g,a.mouseX(),a.mouseY(),slot);}finally{a.endRender();}}
+-    @WrapOperation(method="extractTooltip",at=@At(value="INVOKE",target="Lnet/minecraft/client/gui/screens/recipebook/RecipeBookPage;extractTooltip(Lnet/minecraft/client/gui/GuiGraphicsExtractor;II)V"))
+-    // Page hover is already resolved by native extraction. Its tooltip method
+-    // only anchors that hovered recipe; these coordinates remain root-space.
+-    private void pageTooltip(RecipeBookPage page,GuiGraphicsExtractor g,int x,int y,Operation<Void> original){var a=RecipeBookAdapter.component(this);if(a!=null&&a.tooltip())original.call(page,g,a.mouseX(),a.mouseY());else original.call(page,g,x,y);}
+-    @WrapOperation(method="extractRenderState",at=@At(value="INVOKE",target="Lnet/minecraft/client/gui/GuiGraphicsExtractor;blit(Lcom/mojang/renderpearl/api/pipeline/RenderPipeline;Lnet/minecraft/resources/Identifier;IIFFIIII)V"))
++    @WrapMethod(method="extractWidgetRenderState")
++    private void render(GuiGraphicsExtractor g,Operation<Void> original){int x=g.mouseX(),y=g.mouseY();var a=RecipeBookAdapter.component(this);if(a==null||!a.active()){original.call(g);return;}a.beginRender(x,y,false);g.pose().pushMatrix();try{a.transform(g);dev.hudinfo.platform.Frame.at(g,a.nativeX(a.mouseX()),a.nativeY(a.mouseY()),()->original.call(g));}finally{g.pose().popMatrix();a.endRender();}}
++    @WrapOperation(method="extractWidgetRenderState",at=@At(value="INVOKE",target="Lnet/minecraft/client/gui/GuiGraphicsExtractor;blit(Lcom/mojang/renderpearl/api/pipeline/RenderPipeline;Lnet/minecraft/resources/Identifier;IIFFIIII)V"))
+     private void bookMaterial(GuiGraphicsExtractor g,com.mojang.renderpearl.api.pipeline.RenderPipeline pipeline,net.minecraft.resources.Identifier texture,int x,int y,float u,float v,int w,int h,int tw,int th,Operation<Void> original){var adapter=RecipeBookAdapter.component(this);var survival=dev.hudinfo.inventory.studio.SurvivalPresentation.get(net.minecraft.client.Minecraft.getInstance().gui.screen());if(texture.toString().equals("minecraft:textures/gui/recipe_book.png")&&((adapter!=null&&adapter.active())||(survival!=null&&survival.active()))){var app=dev.hudinfo.HudInfoClient.instance();var st=survival!=null&&survival.active()?app.inventoryInfo().style(dev.hudinfo.inventory.studio.InventoryPart.GRID):app.inventoryInfo().container().presentationStyle();dev.hudinfo.theme.NativeSurface.panel(g,x,y,w,h,dev.hudinfo.theme.ThemeStyle.argb(st.background,st.backgroundOpacity),dev.hudinfo.theme.ThemeStyle.argb(st.border,.8),dev.hudinfo.theme.ThemeStyle.argb(st.accent,1),true);return;}original.call(g,pipeline,texture,x,y,u,v,w,h,tw,th);}
+--- a/dev/hudinfo/mixin/RecipeBookContainerMixin.java
++++ b/dev/hudinfo/mixin/RecipeBookContainerMixin.java
+@@ -11,4 +11,2 @@
+     private boolean release(MouseButtonEvent e,Operation<Boolean> original){var a=RecipeBookAdapter.get(this);if(a!=null){a.beforeInput();if(a.release())return true;}else if(this instanceof RecipeBookScreenAccess s&&s.hudinfo$bookConsumeRelease())return true;return original.call(e);}
+-    @WrapMethod(method="mouseScrolled")
+-    private boolean scroll(double x,double y,double h,double v,Operation<Boolean> original){var a=RecipeBookAdapter.get(this);if(a!=null){a.beforeInput();if(a.scroll(x,y))return true;}return original.call(x,y,h,v);}
+ }
+--- a/dev/hudinfo/mixin/RecipeBookOverlayAccess.java
++++ b/dev/hudinfo/mixin/RecipeBookOverlayAccess.java
+@@ -7,4 +7,3 @@
+ @Mixin(OverlayRecipeComponent.class)
+-public interface RecipeBookOverlayAccess {
+-    @Accessor("x") int hudinfo$overlayX();@Accessor("y") int hudinfo$overlayY();
++public interface RecipeBookOverlayAccess extends dev.hudinfo.platform.OverlayPosition {
+     @Accessor("recipeButtons") List<? extends AbstractWidget> hudinfo$overlayButtons();
+--- a/dev/hudinfo/mixin/RecipeBookPageAccess.java
++++ b/dev/hudinfo/mixin/RecipeBookPageAccess.java
+@@ -7,5 +7,5 @@
+ @Mixin(RecipeBookPage.class)
+-public interface RecipeBookPageAccess {
++public interface RecipeBookPageAccess extends dev.hudinfo.platform.RecipeOverlay {
+     @Accessor("buttons") List<RecipeButton> hudinfo$recipes();
+-    @Accessor("overlay") OverlayRecipeComponent hudinfo$overlay();
++    @Accessor("parent") RecipeBookComponent<?> hudinfo$parent();
+     @Accessor("currentPage") int hudinfo$pageIndex();
+--- a/dev/hudinfo/mixin/RecipeBookScreenMixin.java
++++ b/dev/hudinfo/mixin/RecipeBookScreenMixin.java
+@@ -16,6 +16,5 @@
+     @Shadow @Final private RecipeBookComponent<?> recipeBookComponent;
+-    @Shadow private boolean widthTooNarrow;
+     @Unique private boolean hudinfo$cancelBookRelease;
+     public RecipeBookComponent<?> hudinfo$book(){return recipeBookComponent;}
+-    public boolean hudinfo$bookNarrow(){return widthTooNarrow;}
++    public boolean hudinfo$bookNarrow(){return ((RecipeBookAccess)recipeBookComponent).hudinfo$narrow();}
+     public void hudinfo$bookCancelRelease(boolean value){hudinfo$cancelBookRelease=value;}
+@@ -26,4 +25,2 @@
+     private boolean drag(MouseButtonEvent e,double dx,double dy,Operation<Boolean> original){var a=RecipeBookAdapter.get(this);if(a==null)return original.call(e,dx,dy);a.beginDispatch();try{return original.call(e,dx,dy);}finally{a.endDispatch();}}
+-    @WrapOperation(method="keyPressed",at=@At(value="INVOKE",target="Lnet/minecraft/client/gui/screens/recipebook/RecipeBookComponent;keyPressed(Lnet/minecraft/client/input/KeyEvent;)Z"))
+-    private boolean key(RecipeBookComponent<?> book,KeyEvent e,Operation<Boolean> original){var a=RecipeBookAdapter.get(this);if(a==null||!a.active())return original.call(book,e);var o=Minecraft.getInstance().options;if(o.keyDebugModifier.matches(e)||o.keyDebugModifier.isDown()&&o.keyDebugReloadResourcePacks.matches(e)){((RecipeBookAccess)book).hudinfo$bookIgnoreText(true);return false;}return !a.ownSearchFocused()&&original.call(book,e);}
+     // The superclass dispatches again to the focused child. Debug shortcuts must
+@@ -32,4 +29,2 @@
+     private boolean debug(KeyEvent e,Operation<Boolean> original){var a=RecipeBookAdapter.get(this);var o=Minecraft.getInstance().options;if(a!=null&&a.active()&&(o.keyDebugModifier.matches(e)||o.keyDebugModifier.isDown()&&o.keyDebugReloadResourcePacks.matches(e))){((RecipeBookAccess)recipeBookComponent).hudinfo$bookIgnoreText(true);return false;}return original.call(e);}
+-    @WrapOperation(method="charTyped",at=@At(value="INVOKE",target="Lnet/minecraft/client/gui/screens/recipebook/RecipeBookComponent;charTyped(Lnet/minecraft/client/input/CharacterEvent;)Z"))
+-    private boolean character(RecipeBookComponent<?> book,CharacterEvent e,Operation<Boolean> original){var a=RecipeBookAdapter.get(this);if(a==null||!a.active())return original.call(book,e);if(Minecraft.getInstance().options.keyDebugModifier.isDown())return true;return !a.ownSearchFocused()&&original.call(book,e);}
+ }
+--- a/dev/hudinfo/mixin/RecipeBookTooltipMixin.java
++++ b/dev/hudinfo/mixin/RecipeBookTooltipMixin.java
+@@ -19,13 +19,13 @@
+ public abstract class RecipeBookTooltipMixin {
+-    @WrapOperation(method="refreshTooltipForNextRenderPass",at=@At(value="INVOKE",target="Lnet/minecraft/client/gui/components/WidgetTooltipHolder;createTooltipPositioner(Lnet/minecraft/client/gui/navigation/ScreenRectangle;ZZ)Lnet/minecraft/client/gui/screens/inventory/tooltip/ClientTooltipPositioner;"))
+-    private ClientTooltipPositioner positioner(WidgetTooltipHolder holder,ScreenRectangle rectangle,boolean hovered,boolean focused,Operation<ClientTooltipPositioner> original){
++    @WrapOperation(method="refreshTooltipForNextRenderPass",at=@At(value="INVOKE",target="Lnet/minecraft/client/gui/components/WidgetTooltipHolder;createTooltipPositioner(Lnet/minecraft/client/gui/navigation/ScreenRectangle;ZZZ)Lnet/minecraft/client/gui/screens/inventory/tooltip/ClientTooltipPositioner;"))
++    private ClientTooltipPositioner positioner(WidgetTooltipHolder holder,ScreenRectangle rectangle,boolean hovered,boolean focused,boolean keyboard,Operation<ClientTooltipPositioner> original){
+         var a=RecipeBookAdapter.get(Minecraft.getInstance().gui.screen());
+-        if(a==null||!a.rendering())return original.call(holder,rectangle,hovered,focused);
++        if(a==null||!a.rendering())return original.call(holder,rectangle,hovered,focused,keyboard);
+         var r=a.plan().project(new Rect(rectangle.left(),rectangle.top(),rectangle.width(),rectangle.height()));
+-        return original.call(holder,new ScreenRectangle(r.x(),r.y(),r.width(),r.height()),hovered,focused);
++        return original.call(holder,new ScreenRectangle(r.x(),r.y(),r.width(),r.height()),hovered,focused,keyboard);
+     }
+-    @WrapOperation(method="refreshTooltipForNextRenderPass",at=@At(value="INVOKE",target="Lnet/minecraft/client/gui/GuiGraphicsExtractor;setTooltipForNextFrame(Lnet/minecraft/client/gui/Font;Ljava/util/List;Ljava/util/Optional;Lnet/minecraft/client/gui/screens/inventory/tooltip/ClientTooltipPositioner;IIZLnet/minecraft/resources/Identifier;)V"))
+-    private void cursor(GuiGraphicsExtractor g,Font font,List<?> lines,Optional<?> component,ClientTooltipPositioner positioner,int x,int y,boolean focused,Identifier style,Operation<Void> original){
++    @WrapOperation(method="refreshTooltipForNextRenderPass",at=@At(value="INVOKE",target="Lnet/minecraft/client/gui/GuiGraphicsExtractor;setTooltipForNextFrame(Lnet/minecraft/client/gui/Font;Ljava/util/List;Ljava/util/Optional;Lnet/minecraft/client/gui/screens/inventory/tooltip/ClientTooltipPositioner;IIZLnet/minecraft/resources/Identifier;I)V"))
++    private void cursor(GuiGraphicsExtractor g,Font font,List<?> lines,Optional<?> component,ClientTooltipPositioner positioner,int x,int y,boolean focused,Identifier style,int spacing,Operation<Void> original){
+         var a=RecipeBookAdapter.get(Minecraft.getInstance().gui.screen());
+-        original.call(g,font,lines,component,positioner,a!=null&&a.rendering()?a.mouseX():x,a!=null&&a.rendering()?a.mouseY():y,focused,style);
++        original.call(g,font,lines,component,positioner,a!=null&&a.rendering()?a.mouseX():x,a!=null&&a.rendering()?a.mouseY():y,focused,style,spacing);
+     }
+--- a/dev/hudinfo/mixin/StudioScreenCoordinatesMixin.java
++++ b/dev/hudinfo/mixin/StudioScreenCoordinatesMixin.java
+@@ -15,6 +15,11 @@
+  @WrapMethod(method="extractRenderStateWithTooltipAndSubtitles")
+- private void render(GuiGraphicsExtractor g,int mx,int my,float dt,Operation<Void> original){
+-  if(!((Object)this instanceof StudioScaleOwner)){original.call(g,mx,my,dt);return;}
++ private void render(GuiGraphicsExtractor g,Operation<Void> original){
++  if(!((Object)this instanceof StudioScaleOwner)){original.call(g);return;}
+   g.pose().pushMatrix();StudioCoordinates.begin();
+-  try{g.pose().scale((float)StudioCoordinates.ratio());original.call(g,(int)Math.floor(StudioCoordinates.logical(mx)),(int)Math.floor(StudioCoordinates.logical(my)),dt);}
++  try {
++   int mx = (int)Math.floor(StudioCoordinates.logical(g.mouseX()));
++   int my = (int)Math.floor(StudioCoordinates.logical(g.mouseY()));
++   g.pose().scale((float)StudioCoordinates.ratio());
++   dev.hudinfo.platform.Frame.at(g, mx, my, () -> original.call(g));
++  }
+   finally{StudioCoordinates.end();g.pose().popMatrix();}
+--- a/dev/hudinfo/mixin/StudioTooltipMixin.java
++++ b/dev/hudinfo/mixin/StudioTooltipMixin.java
+@@ -3,3 +3,3 @@
+ @Mixin(WidgetTooltipHolder.class)public abstract class StudioTooltipMixin{
+- @Inject(method="createTooltipPositioner",at=@At("RETURN"),cancellable=true)private void hudinfo$studio(ScreenRectangle bounds,boolean focus,boolean hover,CallbackInfoReturnable<ClientTooltipPositioner> cir){if(dev.hudinfo.inventory.preview.KnownStorageBrowser.positioningTooltip())cir.setReturnValue(new dev.hudinfo.ui.StudioTooltipPositioner(bounds,dev.hudinfo.inventory.preview.KnownStorageBrowser.tooltipObstacles()));else if(Minecraft.getInstance().gui.screen() instanceof dev.hudinfo.ui.StudioScreen studio)cir.setReturnValue(studio.tooltipPositioner(bounds));else if(dev.hudinfo.nearby.NearbyPanel.tooltipBounds(bounds))cir.setReturnValue(dev.hudinfo.nearby.NearbyPanel.tooltipPositioner(bounds));else if(Minecraft.getInstance().gui.screen()!=null){var p=dev.hudinfo.inventory.container.PresentationSwitchButton.tooltipPositioner(Minecraft.getInstance().gui.screen(),bounds);if(p!=null)cir.setReturnValue(p);}}
++ @Inject(method="createTooltipPositioner",at=@At("RETURN"),cancellable=true)private void hudinfo$studio(ScreenRectangle bounds,boolean focus,boolean hover,boolean keyboard,CallbackInfoReturnable<ClientTooltipPositioner> cir){if(dev.hudinfo.inventory.preview.KnownStorageBrowser.positioningTooltip())cir.setReturnValue(new dev.hudinfo.ui.StudioTooltipPositioner(bounds,dev.hudinfo.inventory.preview.KnownStorageBrowser.tooltipObstacles()));else if(Minecraft.getInstance().gui.screen() instanceof dev.hudinfo.ui.StudioScreen studio)cir.setReturnValue(studio.tooltipPositioner(bounds));else if(dev.hudinfo.nearby.NearbyPanel.tooltipBounds(bounds))cir.setReturnValue(dev.hudinfo.nearby.NearbyPanel.tooltipPositioner(bounds));else if(Minecraft.getInstance().gui.screen()!=null){var p=dev.hudinfo.inventory.container.PresentationSwitchButton.tooltipPositioner(Minecraft.getInstance().gui.screen(),bounds);if(p!=null)cir.setReturnValue(p);}}
+ }
+--- a/dev/hudinfo/vanilla/StudioNativeProjection.java
++++ b/dev/hudinfo/vanilla/StudioNativeProjection.java
+@@ -25,3 +25,3 @@
+   if(!(mc.gui.screen() instanceof StudioScreen screen)||screen.actualViewport()==null)return false;
+-  if(!original.getClass().getName().startsWith("net.minecraft.")){limitations.add(part.id);return false;}
++  if(!VanillaHud.vanillaSource(original)){limitations.add(part.id);return false;}
+   // Existing panel/status adapters are drawn by the editor with its draft, not by the gameplay owner.
+@@ -58,3 +58,3 @@
+   if(!screen.projectsEffects())return true;
+-  if(!original.getClass().getName().startsWith("net.minecraft.")){limitations.add("effects-owner");return false;}
++  if(!VanillaHud.vanillaSource(original)){limitations.add("effects-owner");return false;}
+   var camera=screen.actualViewport();effectState=new GuiRenderState();var g=new GuiGraphicsExtractor(mc,effectState,0,0);
+--- a/dev/hudinfo/vanilla/VanillaHud.java
++++ b/dev/hudinfo/vanilla/VanillaHud.java
+@@ -49,3 +49,2 @@
+     }
+-    private final java.util.List<BoundLayer> wrappers=new java.util.ArrayList<>();
+     private int registrations;
+@@ -90,30 +89,65 @@
+     private void register(VanillaPart part,Identifier layer){
+-        // Fabric applies replacer functions on every extraction. Reuse our wrapper, then release its
+-        // ephemeral original callback (which may close over an entity/stack) immediately after use.
+-        var wrapper=new BoundLayer(part,layer.equals(VanillaHudElements.INFO_BAR_FOREGROUND));
+-        wrappers.add(wrapper);
+-panels.context().ownRegistration(true);
+-panels.tabs().ownRegistration(part.tab());
+-try{
+-    HudElementRegistry.replaceElement(layer,original->{
+-        // Fabric resolves the chain on each extraction. Studio can still show
+-        // an unsaved, re-enabled draft while the committed setting is off.
+-        if(!configs.current().enabled && !(Minecraft.getInstance().gui.screen() instanceof dev.hudinfo.ui.StudioScreen)){
+-            wrapper.original=null;
+-            return original;
+-        }
+-        wrapper.original=original;
+-        return wrapper;
+-    });
+-}finally{
+-    panels.tabs().ownRegistration(false);
+-    panels.context().ownRegistration(false);
+-}
+-registrations++;
+-    }
++        // Fabric creates the replacement once. The layer supplies a stable forwarding
++        // element whose vanilla target changes each frame, including after reloads.
++        boolean foreground=layer.equals(VanillaHudElements.INFO_BAR_FOREGROUND);
++        panels.context().ownRegistration(true);
++        panels.tabs().ownRegistration(part.tab());
++        try {
++            HudElementRegistry.replaceElement(layer,original->new BoundLayer(part,foreground,original));
++        } finally {
++            panels.tabs().ownRegistration(false);
++            panels.context().ownRegistration(false);
++        }
++        registrations++;
++    }
++
++    static boolean vanillaSource(HudElement element) {
++        String type=element.getClass().getName();
++        return type.startsWith("net.minecraft.") ||
++            type.startsWith("net.fabricmc.fabric.impl.client.rendering.hud.HudLayer$1$$Lambda");
++    }
++
+     private final class BoundLayer implements HudElement {
+-        private final VanillaPart part;private final boolean foreground;private HudElement original;
+-        BoundLayer(VanillaPart part,boolean foreground){this.part=part;this.foreground=foreground;}
+-        @Override public void extractRenderState(GuiGraphicsExtractor g,DeltaTracker delta){
+-            var callback=original;panels.context().begin(part,callback.getClass().getName().startsWith("net.minecraft."));try{if(part!=VanillaPart.ATTACK&&(part!=VanillaPart.EXPERIENCE||StatusHud.experience(Minecraft.getInstance()))&&hiddenAtRuntime(part)){airEffects(part,callback,g,delta);return;}if(part==VanillaPart.EFFECTS){callback.extractRenderState(g,delta);return;}if(StudioNativeProjection.capture(VanillaHud.this,part,callback,g,delta))return;if(part.contextual()){callback.extractRenderState(g,delta);return;}if(part.tab()){panels.tabs().nativeLayer(callback.getClass().getName().startsWith("net.minecraft."));try{callback.extractRenderState(g,delta);}finally{panels.tabs().nativeLayer(false);}return;}if(part.panel()&&!callback.getClass().getName().startsWith("net.minecraft.")){callback.extractRenderState(g,delta);return;}if(!configs.current().enabled)callback.extractRenderState(g,delta);else if(foreground&&status.configured(part)&&!(Minecraft.getInstance().gui.screen() instanceof dev.hudinfo.ui.HudEditorScreen editor&&editor.nativePreview()))callback.extractRenderState(g,delta);else extract(part,callback,g,delta);}finally{panels.context().end(part);original=null;}
++        private final VanillaPart part;
++        private final boolean foreground;
++        private final boolean nativeSource;
++        private final HudElement original;
++
++        BoundLayer(VanillaPart part,boolean foreground,HudElement original){
++            this.part=part;
++            this.foreground=foreground;
++            this.original=original;
++            this.nativeSource=vanillaSource(original);
++        }
++
++        @Override public void update(DeltaTracker delta){original.update(delta);}
++        @Override public void extractRenderState(GuiGraphicsExtractor g){
++            var delta=g.deltaTracker();
++            if (!configs.current().enabled && !(Minecraft.getInstance().gui.screen() instanceof dev.hudinfo.ui.StudioScreen)) {
++                original.extractRenderState(g);
++                return;
++            }
++            panels.context().begin(part,nativeSource);
++            try {
++                if(part!=VanillaPart.ATTACK && (part!=VanillaPart.EXPERIENCE || StatusHud.experience(Minecraft.getInstance()))
++                        && hiddenAtRuntime(part)){
++                    airEffects(part,original,g,delta);
++                    return;
++                }
++                if(part==VanillaPart.EFFECTS){original.extractRenderState(g);return;}
++                if(StudioNativeProjection.capture(VanillaHud.this,part,original,g,delta))return;
++                if(part.contextual()){original.extractRenderState(g);return;}
++                if(part.tab()){
++                    panels.tabs().nativeLayer(nativeSource);
++                    try{original.extractRenderState(g);}finally{panels.tabs().nativeLayer(false);}
++                    return;
++                }
++                boolean unmodified = part.panel() && !nativeSource || !configs.current().enabled;
++                if(unmodified || foreground && status.configured(part) &&
++                        !(Minecraft.getInstance().gui.screen() instanceof dev.hudinfo.ui.HudEditorScreen editor && editor.nativePreview()))
++                    original.extractRenderState(g);
++                else extract(part,original,g,delta);
++            } finally {
++                panels.context().end(part);
++            }
+         }
+@@ -124,6 +158,4 @@
+     public long playerHudSamples() { return playerHudSamples; }
+-    public void resourcesReloaded(){positiveIcons=otherIcons=0;effectBounds=null;StudioNativeProjection.clear();status.clear();panels.clear();revision=Long.MIN_VALUE;name=Component.empty();nameWidth=1;levelWidth=6;nativeBoxes.clear();for(var c:caches.values()){c.source=null;c.failed=false;}for(var wrapper:wrappers)wrapper.original=null;}
++    public void resourcesReloaded(){positiveIcons=otherIcons=0;effectBounds=null;StudioNativeProjection.clear();status.clear();panels.clear();revision=Long.MIN_VALUE;name=Component.empty();nameWidth=1;levelWidth=6;nativeBoxes.clear();for(var c:caches.values()){c.source=null;c.failed=false;}}
+     public void tick(Minecraft mc){
+-        // Also release an uninvoked callback if a later third-party wrapper skipped its original.
+-        for(var wrapper:wrappers)wrapper.original=null;
+         if (!configs.current().enabled) {

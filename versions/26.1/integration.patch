@@ -1,0 +1,119 @@
+--- a/dev/hudinfo/mixin/AdvancementScreenAccess.java
++++ b/dev/hudinfo/mixin/AdvancementScreenAccess.java
+@@ -6,1 +6,0 @@
+- @Accessor("leftPos") int hudinfo$left(); @Accessor("topPos") int hudinfo$top();
+--- a/dev/hudinfo/mixin/AdvancementScreenMixin.java
++++ b/dev/hudinfo/mixin/AdvancementScreenMixin.java
+@@ -6,3 +6,3 @@
+- @WrapMethod(method="extractInside") private void inside(GuiGraphicsExtractor g,Operation<Void> original){var b=AdvancementPresentation.binding();if(b==null||!b.active()){original.call(g);return;}b.plan().push(g);try{original.call(g);}finally{g.pose().popMatrix();}}
+- @WrapMethod(method="extractWindow") private void window(GuiGraphicsExtractor g,int mx,int my,Operation<Void> original){var b=AdvancementPresentation.binding();if(b==null||!b.active()){original.call(g,mx,my);return;}b.plan().push(g);try{AdvancementPresentation.frame(g,(AdvancementsScreen)(Object)this,(int)b.plan().ix(mx),(int)b.plan().iy(my));}finally{g.pose().popMatrix();}}
+- @WrapMethod(method="extractTooltips") private void tooltip(GuiGraphicsExtractor g,int mx,int my,Operation<Void> original){var b=AdvancementPresentation.binding();
++ @WrapMethod(method="extractInside") private void inside(GuiGraphicsExtractor g,int left,int top,Operation<Void> original){var b=AdvancementPresentation.binding();if(b==null||!b.active()){original.call(g,left,top);return;}b.plan().push(g);try{original.call(g,left,top);}finally{g.pose().popMatrix();}}
++ @WrapMethod(method="extractWindow") private void window(GuiGraphicsExtractor g,int left,int top,int mx,int my,Operation<Void> original){var b=AdvancementPresentation.binding();if(b==null||!b.active()){original.call(g,left,top,mx,my);return;}b.plan().push(g);try{AdvancementPresentation.frame(g,(AdvancementsScreen)(Object)this,(int)b.plan().ix(mx),(int)b.plan().iy(my));}finally{g.pose().popMatrix();}}
++ @WrapMethod(method="extractTooltips") private void tooltip(GuiGraphicsExtractor g,int mx,int my,int left,int top,Operation<Void> original){var b=AdvancementPresentation.binding();
+@@ -10,2 +10,1 @@
+-    if(b==null||!b.active()){original.call(g,mx,my);return;}b.plan().push(g);try{original.call(g,(int)b.plan().ix(mx),(int)b.plan().iy(my));}finally{g.pose().popMatrix();}}
+- @WrapOperation(method="tick",at=@At(value="INVOKE",target="Lnet/minecraft/client/gui/screens/advancements/AdvancementTab;tick(II)V")) private void hover(AdvancementTab tab,int x,int y,Operation<Void> original){var b=AdvancementPresentation.binding();if(b==null||!b.active()){original.call(tab,x,y);return;}var a=(AdvancementScreenAccess)this;original.call(tab,(int)b.plan().ix(x+a.hudinfo$left()+9)-a.hudinfo$left()-9,(int)b.plan().iy(y+a.hudinfo$top()+18)-a.hudinfo$top()-18);}
++    if(b==null||!b.active()){original.call(g,mx,my,left,top);return;}b.plan().push(g);try{original.call(g,(int)b.plan().ix(mx),(int)b.plan().iy(my),left,top);}finally{g.pose().popMatrix();}}
+--- a/dev/hudinfo/mixin/AdvancementTabAccess.java
++++ b/dev/hudinfo/mixin/AdvancementTabAccess.java
+@@ -8,1 +8,0 @@
+- @Accessor("hovered") AdvancementWidget hudinfo$hovered();
+--- a/dev/hudinfo/equipment/EnchantmentInfo.java
++++ b/dev/hudinfo/equipment/EnchantmentInfo.java
+@@ -27,1 +27,1 @@
+-                if (net.minecraft.network.chat.TextColor.GRAY.equals(color))
++                if (net.minecraft.network.chat.TextColor.fromLegacyFormat(net.minecraft.ChatFormatting.GRAY).equals(color))
+--- a/dev/hudinfo/food/FoodReader.java
++++ b/dev/hudinfo/food/FoodReader.java
+@@ -68,1 +68,1 @@
+-        return new FoodValue.Effect(value,probability,effect.isInstantaneous(),vanillaTooltip);
++        return new FoodValue.Effect(value,probability,effect.isInstantenous(),vanillaTooltip);
+--- a/dev/hudinfo/HudInfoClient.java
++++ b/dev/hudinfo/HudInfoClient.java
+@@ -290,0 +290,4 @@
++        ScreenEvents.BEFORE_INIT.register((client, screen, width, height) -> {
++            dev.hudinfo.compat.ScreenHooks.afterForeground(screen).clear();
++            dev.hudinfo.compat.ScreenHooks.allowCharType(screen).clear();
++        });
+--- a/dev/hudinfo/ui/InventoryLayoutEditor.java
++++ b/dev/hudinfo/ui/InventoryLayoutEditor.java
+@@ -766,1 +766,1 @@
+-            case "loom"->new net.minecraft.world.item.Item[]{net.minecraft.world.item.Items.BANNER.pick(net.minecraft.world.item.DyeColor.WHITE),net.minecraft.world.item.Items.DYE.pick(net.minecraft.world.item.DyeColor.RED),I,net.minecraft.world.item.Items.BANNER.pick(net.minecraft.world.item.DyeColor.WHITE)};
++            case "loom"->new net.minecraft.world.item.Item[]{net.minecraft.world.item.Items.WHITE_BANNER,net.minecraft.world.item.Items.RED_DYE,I,net.minecraft.world.item.Items.WHITE_BANNER};
+--- a/dev/hudinfo/inventory/preview/KnownStorageBrowser.java
++++ b/dev/hudinfo/inventory/preview/KnownStorageBrowser.java
+@@ -235,1 +235,1 @@
+-    private class SurfaceButton extends Button {
++    private class SurfaceButton extends Button implements dev.hudinfo.compat.ScopedTooltip {
+@@ -237,1 +237,1 @@
+-        @Override protected void extractTooltipForNextRenderPass(GuiGraphicsExtractor g, int x, int y) {
++        @Override public void hudinfo$withObstacles(Runnable submit) {
+@@ -240,1 +240,1 @@
+-            try { super.extractTooltipForNextRenderPass(g, x, y); }
++            try { submit.run(); }
+--- a/dev/hudinfo/menu/ListScreens.java
++++ b/dev/hudinfo/menu/ListScreens.java
+@@ -27,2 +27,2 @@
+-  boolean allowed(AbstractWidget w,Screen s){if(w==search||origins.contains(w))return true;if(w.getClass()==StringWidget.class&&w.getMessage()==s.getTitle())return true;if(s.getClass()==JoinMultiplayerScreen.class)return w==((ListNativeAccess.Join)s).hudinfo$list();if(s.getClass()==StatsScreen.class)return w==((ListNativeAccess.Stats)s).hudinfo$tabs()||w instanceof StatsListOwner own&&own.hudinfo$statsOwner()==s;return false;}
+-  public void refresh(){var s=screen.get();var app=dev.hudinfo.HudInfoClient.instance();if(s==null||app==null||app.configs()==null)return;var cfg=app.hudPreview().effective(app.configs()).config();var m=cfg.modules.get(id);options=app.themes().menu(cfg,id);boolean valid=cfg.enabled&&m!=null&&m.enabled&&options.opacity>0&&options.custom()&&(!(s instanceof ManageServerScreen||s instanceof DirectJoinServerScreen)||options.flag("formsStyled"));if(s.children().stream().anyMatch(child->!(child instanceof AbstractWidget w)||!allowed(w,s))){valid=false;reason="FOREIGN_OWNER";}else reason=valid?"CUSTOM":"VANILLA";if(s instanceof StatsScreen&&((ListNativeAccess.Stats)s).hudinfo$loading()){valid=false;reason="VANILLA";}lists.removeIf(list->{if(!s.children().contains(list)){rows(list).restore();return true;}return false;});active=valid;if(active&&(s instanceof ManageServerScreen||s instanceof DirectJoinServerScreen)){int width=(int)Math.round(options.number("formWidth")*options.placement.scale);if(width<140||width>s.width-24){active=false;reason="UNSAFE_GEOMETRY";}else for(var widget:origins){formRects.putIfAbsent(widget,Rect.of(widget));widget.setX((s.width-width)/2);widget.setWidth(width);}}
++  boolean allowed(AbstractWidget w,Screen s){if(w==search||origins.contains(w))return true;if(w.getClass()==StringWidget.class&&w.getMessage()==s.getTitle())return true;if(s.getClass()==JoinMultiplayerScreen.class)return w==((ListNativeAccess.Join)s).hudinfo$list();if(s.getClass()==StatsScreen.class)return w instanceof StatsListOwner own&&own.hudinfo$statsOwner()==s;return false;}
++  public void refresh(){var s=screen.get();var app=dev.hudinfo.HudInfoClient.instance();if(s==null||app==null||app.configs()==null)return;var cfg=app.hudPreview().effective(app.configs()).config();var m=cfg.modules.get(id);options=app.themes().menu(cfg,id);boolean valid=cfg.enabled&&m!=null&&m.enabled&&options.opacity>0&&options.custom()&&(!(s instanceof ManageServerScreen||s instanceof DirectJoinServerScreen)||options.flag("formsStyled"));if(s.children().stream().anyMatch(child->!(s instanceof StatsScreen && child==((ListNativeAccess.Stats)s).hudinfo$tabs()) && (!(child instanceof AbstractWidget w)||!allowed(w,s)))){valid=false;reason="FOREIGN_OWNER";}else reason=valid?"CUSTOM":"VANILLA";if(s instanceof StatsScreen&&((ListNativeAccess.Stats)s).hudinfo$loading()){valid=false;reason="VANILLA";}lists.removeIf(list->{if(!s.children().contains(list)){rows(list).restore();return true;}return false;});active=valid;if(active&&(s instanceof ManageServerScreen||s instanceof DirectJoinServerScreen)){int width=(int)Math.round(options.number("formWidth")*options.placement.scale);if(width<140||width>s.width-24){active=false;reason="UNSAFE_GEOMETRY";}else for(var widget:origins){formRects.putIfAbsent(widget,Rect.of(widget));widget.setX((s.width-width)/2);widget.setWidth(width);}}
+--- a/dev/hudinfo/notification/NativeNotifications.java
++++ b/dev/hudinfo/notification/NativeNotifications.java
+@@ -121,1 +121,1 @@
+- private static void observe(Toast toast){if(!supported(toast))return;long key=31L*System.identityHashCode(toast)+toast.width()*31L+toast.height()+HudInfoClient.instance().themes().resourceRevision()*997;if(toast instanceof RecipeToast){var a=(ToastNativeAccess.Recipe)toast;key=key*31+a.hudinfo$index();key=key*31+a.hudinfo$entries().size();}else if(toast instanceof SystemToast){var a=(ToastNativeAccess.SystemNotice)toast;key=key*31+System.identityHashCode(a.hudinfo$titles());key=key*31+System.identityHashCode(a.hudinfo$messages());}var cached=memos.get(toast);if(cached!=null&&cached.key==key){sampled=cached.source;actual=cached.value;return;}sampled=new WeakReference<>(toast);sampleKey=key;captures++;var lines=new ArrayList<FormattedCharSequence>();ItemStack icon=ItemStack.EMPTY;TutorialToast.Icons tutorial=null;String kind;
++ private static void observe(Toast toast){if(!supported(toast))return;long key=31L*System.identityHashCode(toast)+toast.width()*31L+toast.height()+HudInfoClient.instance().themes().resourceRevision()*997;if(toast instanceof RecipeToast){var a=(ToastNativeAccess.Recipe)toast;key=key*31+a.hudinfo$index();key=key*31+a.hudinfo$entries().size();}else if(toast instanceof SystemToast){var a=(ToastNativeAccess.SystemNotice)toast;key=key*31+System.identityHashCode(a.hudinfo$title());key=key*31+System.identityHashCode(a.hudinfo$messages());}var cached=memos.get(toast);if(cached!=null&&cached.key==key){sampled=cached.source;actual=cached.value;return;}sampled=new WeakReference<>(toast);sampleKey=key;captures++;var lines=new ArrayList<FormattedCharSequence>();ItemStack icon=ItemStack.EMPTY;TutorialToast.Icons tutorial=null;String kind;
+@@ -125,1 +125,1 @@
+- else {kind="system";var a=(ToastNativeAccess.SystemNotice)toast;lines.addAll(a.hudinfo$titles().subList(0,Math.min(4,a.hudinfo$titles().size())));lines.addAll(a.hudinfo$messages().subList(0,Math.min(4,a.hudinfo$messages().size())));}actual=new Snapshot(kind,List.copyOf(lines),icon,tutorial);if(memos.size()>=8)memos.remove(memos.keySet().iterator().next());memos.put(toast,new Memo(key,actual,sampled));}
++ else {kind="system";var a=(ToastNativeAccess.SystemNotice)toast;lines.add(a.hudinfo$title().getVisualOrderText());lines.addAll(a.hudinfo$messages().subList(0,Math.min(4,a.hudinfo$messages().size())));}actual=new Snapshot(kind,List.copyOf(lines),icon,tutorial);if(memos.size()>=8)memos.remove(memos.keySet().iterator().next());memos.put(toast,new Memo(key,actual,sampled));}
+--- a/dev/hudinfo/vanilla/NativePanels.java
++++ b/dev/hudinfo/vanilla/NativePanels.java
+@@ -77,1 +77,1 @@
+-        if(team!=null&&team.getColor().isPresent())objective=board.getDisplayObjective(team.getColor().get().displaySlot());
++            if(team!=null){var slot=DisplaySlot.teamColorToSlot(team.getColor());if(slot!=null)objective=board.getDisplayObjective(slot);}
+--- a/dev/hudinfo/vanilla/NativeTabList.java
++++ b/dev/hudinfo/vanilla/NativeTabList.java
+@@ -28,1 +28,1 @@
+-  var nativeRows=access().hudinfo$players();objective=mc.level.getScoreboard().getDisplayObjective(DisplaySlot.LIST);heads=mc.getConnection().onlineMode();header=access().hudinfo$header();footer=access().hudinfo$footer();var next=new ArrayList<Row>(nativeRows.size());
++  var nativeRows=access().hudinfo$players();objective=mc.level.getScoreboard().getDisplayObjective(DisplaySlot.LIST);heads=mc.isLocalServer()||mc.getConnection().getConnection().isEncrypted();header=access().hudinfo$header();footer=access().hudinfo$footer();var next=new ArrayList<Row>(nativeRows.size());
+--- a/dev/hudinfo/mixin/NativeWidgetPipMixin.java
++++ b/dev/hudinfo/mixin/NativeWidgetPipMixin.java
+@@ -23,1 +23,1 @@
+-    private void entity(EntityRenderState state,float size,Vector3fc translation,Quaternionfc rotation,Quaternionfc override,int x1,int y1,int x2,int y2,Operation<Void> original){var creative=dev.hudinfo.inventory.creative.CreativeNativeAdapter.get(Minecraft.getInstance().gui.screen());if(creative!=null&&creative.background()){var l=creative.plan();original.call(state,(float)(size*l.scale()),translation,rotation,override,l.x(x1,creative.left()),l.y(y1,creative.top()),l.x(x2,creative.left()),l.y(y2,creative.top()));return;}var a=active();if(a!=null&&a.widgets().background()){var l=a.nativeWidgets();original.call(state,(float)(size*l.scale()),translation,rotation,override,l.x(x1,a.left()),l.y(y1,a.top()),l.x(x2,a.left()),l.y(y2,a.top()));}else original.call(state,size,translation,rotation,override,x1,y1,x2,y2);}
++    private void entity(EntityRenderState state,float size,Vector3f translation,Quaternionf rotation,Quaternionf override,int x1,int y1,int x2,int y2,Operation<Void> original){var creative=dev.hudinfo.inventory.creative.CreativeNativeAdapter.get(Minecraft.getInstance().gui.screen());if(creative!=null&&creative.background()){var l=creative.plan();original.call(state,(float)(size*l.scale()),translation,rotation,override,l.x(x1,creative.left()),l.y(y1,creative.top()),l.x(x2,creative.left()),l.y(y2,creative.top()));return;}var a=active();if(a!=null&&a.widgets().background()){var l=a.nativeWidgets();original.call(state,(float)(size*l.scale()),translation,rotation,override,l.x(x1,a.left()),l.y(y1,a.top()),l.x(x2,a.left()),l.y(y2,a.top()));}else original.call(state,size,translation,rotation,override,x1,y1,x2,y2);}
+--- a/dev/hudinfo/mixin/PauseMenuWidgetOrigins.java
++++ b/dev/hudinfo/mixin/PauseMenuWidgetOrigins.java
+@@ -5,3 +5,1 @@
+- @WrapOperation(method={"createPauseMenu","openScreenButton","addCustomDialogButtons"},at=@At(value="INVOKE",target="Lnet/minecraft/client/gui/components/Button$Builder;build()Lnet/minecraft/client/gui/components/Button;"))private Button hudinfo$button(Button.Builder builder,Operation<Button> original){return hudinfo$origin(original.call(builder));}
+- @WrapOperation(method="createPauseMenu",at=@At(value="INVOKE",target="Lnet/minecraft/client/gui/components/SpriteIconButton$Builder;build()Lnet/minecraft/client/gui/components/SpriteIconButton;"))private SpriteIconButton hudinfo$sprite(SpriteIconButton.Builder builder,Operation<SpriteIconButton> original){return hudinfo$origin(original.call(builder));}
+- @WrapOperation(method="createPauseMenu",at=@At(value="INVOKE",target="Lnet/minecraft/client/gui/components/CommonButtons;friends(ILnet/minecraft/client/gui/components/Button$OnPress;Z)Lnet/minecraft/client/gui/components/FriendsButton;"))private FriendsButton hudinfo$friends(int w,Button.OnPress action,boolean wide,Operation<FriendsButton> original){return NativeMenus.named(hudinfo$origin(original.call(w,action,wide)),"native.friends");}
++ @WrapOperation(method={"createPauseMenu","openScreenButton","addFeedbackSubscreenAndCustomDialogButtons"},at=@At(value="INVOKE",target="Lnet/minecraft/client/gui/components/Button$Builder;build()Lnet/minecraft/client/gui/components/Button;"))private Button hudinfo$button(Button.Builder builder,Operation<Button> original){return hudinfo$origin(original.call(builder));}
+--- a/dev/hudinfo/mixin/PauseResourceBackgroundMixin.java
++++ b/dev/hudinfo/mixin/PauseResourceBackgroundMixin.java
+@@ -5,2 +5,5 @@
+- @WrapOperation(method="extractBackground",at=@At(value="INVOKE",target="Lnet/minecraft/client/gui/screens/PauseScreen;extractBlurredBackground(Lnet/minecraft/client/gui/GuiGraphicsExtractor;)V"))private void hudinfo$blur(PauseScreen screen,GuiGraphicsExtractor g,Operation<Void> original){var b=NativeMenus.binding(screen);if(b==null||!b.replacesBackground())original.call(screen,g);}
+- @WrapOperation(method="extractBackground",at=@At(value="INVOKE",target="Lnet/minecraft/client/gui/screens/PauseScreen;extractMenuBackground(Lnet/minecraft/client/gui/GuiGraphicsExtractor;)V"))private void hudinfo$menu(PauseScreen screen,GuiGraphicsExtractor g,Operation<Void> original){var b=NativeMenus.binding(screen);if(b==null||!b.replacesBackground())original.call(screen,g);}
++ @com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod(method="extractBackground")
++ private void hudinfo$background(GuiGraphicsExtractor g,int x,int y,float delta,Operation<Void> original){
++     var b=NativeMenus.binding((PauseScreen)(Object)this);
++     if(b==null||!b.replacesBackground())original.call(g,x,y,delta);
++ }
+--- a/dev/hudinfo/mixin/StatusHudMixin.java
++++ b/dev/hudinfo/mixin/StatusHudMixin.java
+@@ -3,1 +3,1 @@
+-import com.mojang.datafixers.util.Pair;
++import org.apache.commons.lang3.tuple.Pair;
+@@ -36,1 +36,1 @@
+-    public ContextualBar hudinfo$contextualBar(){return contextualInfoBar.getSecond();}
++    public ContextualBar hudinfo$contextualBar(){return contextualInfoBar.getRight();}
+--- a/dev/hudinfo/mixin/TitleMenuWidgetOrigins.java
++++ b/dev/hudinfo/mixin/TitleMenuWidgetOrigins.java
+@@ -7,1 +7,0 @@
+- @WrapOperation(method="init",at=@At(value="INVOKE",target="Lnet/minecraft/client/gui/components/CommonButtons;friends(ILnet/minecraft/client/gui/components/Button$OnPress;Z)Lnet/minecraft/client/gui/components/FriendsButton;"))private FriendsButton hudinfo$friends(int w,Button.OnPress action,boolean wide,Operation<FriendsButton> original){return NativeMenus.named(hudinfo$origin(original.call(w,action,wide)),"native.friends");}
+--- a/dev/hudinfo/mixin/ToastNativeAccess.java
++++ b/dev/hudinfo/mixin/ToastNativeAccess.java
+@@ -10,1 +10,2 @@
+- @Mixin(SystemToast.class)public interface SystemNotice {@Accessor("titleLines")List<FormattedCharSequence> hudinfo$titles();@Accessor("messageLines")List<FormattedCharSequence> hudinfo$messages();}
++ @Mixin(SystemToast.class)public interface SystemNotice {@Accessor("title") net.minecraft.network.chat.Component hudinfo$title();
++    @Accessor("messageLines")List<FormattedCharSequence> hudinfo$messages();}

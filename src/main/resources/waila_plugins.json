@@ -1,0 +1,11 @@
+{
+  "hudinfo:context": {
+    "entrypoints": {
+      "client": "dev.hudinfo.external.WthitContextPlugin"
+    },
+    "side": "client",
+    "required": [
+      "wthit"
+    ]
+  }
+}

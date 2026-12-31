@@ -1,0 +1,14 @@
+ArchUI
+Copyright © 2026 Algerino
+
+The Apache License, Version 2.0 applies to the original ArchUI work and
+contributions that the respective rights holders have licensed under it.
+
+The included Noto Sans font is a separate work.
+Copyright 2022 The Noto Project Authors (https://github.com/notofonts/latin-greek-cyrillic)
+The font is distributed unmodified under the SIL Open Font License 1.1.
+See licenses/NotoSans-OFL.txt in the distribution and
+src/main/resources/licenses/NotoSans-OFL.txt in the repository.
+
+Minecraft and third-party libraries are separate products. They are not
+included in ArchUI and remain subject to their respective terms.

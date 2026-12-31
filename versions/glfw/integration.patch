@@ -1,0 +1,279 @@
+--- a/dev/hudinfo/advancement/AdvancementData.java
++++ b/dev/hudinfo/advancement/AdvancementData.java
+@@ -22,1 +22,1 @@
+- public static View view(AdvancementHolder h){var source=source();if(cached!=revision){views.clear();cached=revision;}if(source==null||h==null||source.get(h.id())!=h)return null;var saved=views.get(h.id());if(saved!=null&&saved.holder()==h)return saved;var display=h.value().display().orElse(null);var p=source.progress().get(h);if(display==null||display.hidden()&&(p==null||!p.isDone()))return null;boolean known=p!=null&&h.value().requirements().size()>0;var result=new View(h.id(),h,display,known,p!=null&&p.isDone(),known?p.getPercent():null,known?p.getProgressText():null,known?list(p.getCompletedCriteria()):List.of(),known?list(p.getRemainingCriteria()):List.of());views.put(h.id(),result);return result;}
++ public static View view(AdvancementHolder h){var source=source();if(cached!=revision){views.clear();cached=revision;}if(source==null||h==null||source.get(h.id())!=h)return null;var saved=views.get(h.id());if(saved!=null&&saved.holder()==h)return saved;var display=h.value().display().orElse(null);var p=((dev.hudinfo.mixin.AdvancementProgressAccess)source).hudinfo$progress().get(h);if(display==null||display.isHidden()&&(p==null||!p.isDone()))return null;boolean known=p!=null&&h.value().requirements().size()>0;var result=new View(h.id(),h,display,known,p!=null&&p.isDone(),known?p.getPercent():null,known?p.getProgressText():null,known?list(p.getCompletedCriteria()):List.of(),known?list(p.getRemainingCriteria()):List.of());views.put(h.id(),result);return result;}
+@@ -24,1 +24,1 @@
+- public static List<View> available(){var s=source();if(s==null)return List.of();if(availableRevision==revision)return available;var out=new ArrayList<View>();for(var n:s.tree().nodes()){var v=view(n.holder());if(v!=null)out.add(v);}availableRevision=revision;return available=List.copyOf(out);}
++ public static List<View> available(){var s=source();if(s==null)return List.of();if(availableRevision==revision)return available;var out=new ArrayList<View>();for(var n:s.getTree().nodes()){var v=view(n.holder());if(v!=null)out.add(v);}availableRevision=revision;return available=List.copyOf(out);}
+--- a/dev/hudinfo/advancement/AdvancementPresentation.java
++++ b/dev/hudinfo/advancement/AdvancementPresentation.java
+@@ -18,2 +18,7 @@
+-  public void refresh(){var s=screen.get();if(s==null)return;var cfg=HudInfoClient.instance().hudPreview().effective(HudInfoClient.instance().configs()).config();options=options("advancements_screen");if(!initialized){filterValue=options.text("advFilter");initialized=true;}boolean changed=s.children().stream().anyMatch(c->!children.contains(c));if(changed&&!foreign){foreign=true;wasActive=false;s.onAdvancementsUpdated();}boolean enable=cfg.enabled&&cfg.module("advancements_screen").enabled&&!foreign;boolean custom=enable&&options.custom();var a=(AdvancementScreenAccess)s;int nx=(s.width-252)/2,ny=(s.height-140)/2;double sx=custom?options.number("advWidth")/252*options.number("advScale")*options.placement.scale:1,sy=custom?options.number("advHeight")/140*options.number("advScale"):1;double fit=Math.min(1,Math.min((s.width-76)/Math.max(1,252*sx),(s.height-144)/Math.max(1,140*sy)));if(custom){sx*=Math.max(.25,fit);sy*=Math.max(.25,fit);}var l=options.placement;double x=custom?36+(s.width-72-252*sx)*l.anchor.x+l.x*s.width:nx,y=custom?96+(s.height-140-140*sy)*l.anchor.y+l.y*s.height:ny;x=Math.clamp(x,34,Math.max(34,s.width-252*sx-34));y=Math.clamp(y,76,Math.max(76,s.height-140*sy-40));plan=new Plan(custom?x:nx,custom?y:ny,sx,sy,nx,ny);wasActive=custom;
+-   int hash=Objects.hash(options.value("cardWidth"),options.value("cardHeight"),options.value("cardScale"),custom);if(fingerprint!=hash){fingerprint=hash;s.onAdvancementsUpdated();}fingerprint=hash;
++  private static void refreshTree(AdvancementsScreen screen) {
++     var data=((AdvancementScreenAccess)screen).hudinfo$data();
++     screen.onAdvancementsCleared();
++     data.setListener(screen);
++ }
++ public void refresh(){var s=screen.get();if(s==null)return;var cfg=HudInfoClient.instance().hudPreview().effective(HudInfoClient.instance().configs()).config();options=options("advancements_screen");if(!initialized){filterValue=options.text("advFilter");initialized=true;}boolean changed=s.children().stream().anyMatch(c->!children.contains(c));if(changed&&!foreign){foreign=true;wasActive=false;refreshTree(s);}boolean enable=cfg.enabled&&cfg.module("advancements_screen").enabled&&!foreign;boolean custom=enable&&options.custom();var a=(AdvancementScreenAccess)s;int nx=(s.width-252)/2,ny=(s.height-140)/2;double sx=custom?options.number("advWidth")/252*options.number("advScale")*options.placement.scale:1,sy=custom?options.number("advHeight")/140*options.number("advScale"):1;double fit=Math.min(1,Math.min((s.width-76)/Math.max(1,252*sx),(s.height-144)/Math.max(1,140*sy)));if(custom){sx*=Math.max(.25,fit);sy*=Math.max(.25,fit);}var l=options.placement;double x=custom?36+(s.width-72-252*sx)*l.anchor.x+l.x*s.width:nx,y=custom?96+(s.height-140-140*sy)*l.anchor.y+l.y*s.height:ny;x=Math.clamp(x,34,Math.max(34,s.width-252*sx-34));y=Math.clamp(y,76,Math.max(76,s.height-140*sy-40));plan=new Plan(custom?x:nx,custom?y:ny,sx,sy,nx,ny);wasActive=custom;
++   int hash=Objects.hash(options.value("cardWidth"),options.value("cardHeight"),options.value("cardScale"),custom);if(fingerprint!=hash){fingerprint=hash;refreshTree(s);}fingerprint=hash;
+@@ -21,2 +26,2 @@
+-   reindexIfNeeded();var tab=a.hudinfo$selected();double mx=Minecraft.getInstance().mouseHandler.getScaledXPos(Minecraft.getInstance().getWindow()),my=Minecraft.getInstance().mouseHandler.getScaledYPos(Minecraft.getInstance().getWindow());boolean moved=mx!=pointerX||my!=pointerY;pointerX=mx;pointerY=my;if(tab!=null&&moved&&!(pin.visible&&pin.isMouseOver(mx,my))){var t=(AdvancementTabAccess)tab;int hx=(int)plan.ix(mx)-a.hudinfo$left()-9,hy=(int)plan.iy(my)-a.hudinfo$top()-18;if(hx>=0&&hx<234&&hy>=0&&hy<113)for(var w:t.hudinfo$widgets().values())if(w.isMouseOver((int)Math.floor(t.hudinfo$x()),(int)Math.floor(t.hudinfo$y()),hx,hy)&&AdvancementData.view(w.getAdvancement())!=null){selected=w.getAdvancement();break;}}var node=selected==null?null:a.hudinfo$data().tree().get(selected);var widget=node==null?null:s.getAdvancementWidget(node);var view=AdvancementData.view(selected);pin.visible=pin.active=enable&&view!=null&&widget!=null&&tab!=null&&tab.getWidget(selected)==widget;if(pin.visible){var t=(AdvancementTabAccess)tab;int px=(int)plan.px(a.hudinfo$left()+9+Math.floor(t.hudinfo$x())+widget.getX()+24),py=(int)plan.py(a.hudinfo$top()+18+Math.floor(t.hudinfo$y())+widget.getY());positionPin(s,px,py,mx,my);pin.setMessage(Objects.equals(AdvancementData.pinnedId(),selected.id())?removeGoal:addGoal);}}
+-  private void reindexIfNeeded(){var s=screen.get();if(s==null)return;String lang=Minecraft.getInstance().options.languageCode;var tab=((AdvancementScreenAccess)s).hudinfo$selected();int stamp=Objects.hash(AdvancementData.revision(),lang,tab==null?null:tab.getRootAdvancement());if(seen!=stamp){seen=stamp;language=lang;reindex();}}
++   reindexIfNeeded();var tab=a.hudinfo$selected();double mx=Minecraft.getInstance().mouseHandler.getScaledXPos(Minecraft.getInstance().getWindow()),my=Minecraft.getInstance().mouseHandler.getScaledYPos(Minecraft.getInstance().getWindow());boolean moved=mx!=pointerX||my!=pointerY;pointerX=mx;pointerY=my;if(tab!=null&&moved&&!(pin.visible&&pin.isMouseOver(mx,my))){var t=(AdvancementTabAccess)tab;int hx=(int)plan.ix(mx)-a.hudinfo$left()-9,hy=(int)plan.iy(my)-a.hudinfo$top()-18;if(hx>=0&&hx<234&&hy>=0&&hy<113)for(var w:t.hudinfo$widgets().values())if(w.isMouseOver((int)Math.floor(t.hudinfo$x()),(int)Math.floor(t.hudinfo$y()),hx,hy)&&AdvancementData.view(((dev.hudinfo.mixin.AdvancementNodeAccess)w).hudinfo$node().holder())!=null){selected=((dev.hudinfo.mixin.AdvancementNodeAccess)w).hudinfo$node().holder();break;}}var node=selected==null?null:a.hudinfo$data().getTree().get(selected);var widget=node==null?null:s.getAdvancementWidget(node);var view=AdvancementData.view(selected);pin.visible=pin.active=enable&&view!=null&&widget!=null&&tab!=null&&tab.getWidget(selected)==widget;if(pin.visible){var t=(AdvancementTabAccess)tab;int px=(int)plan.px(a.hudinfo$left()+9+Math.floor(t.hudinfo$x())+widget.getX()+24),py=(int)plan.py(a.hudinfo$top()+18+Math.floor(t.hudinfo$y())+widget.getY());positionPin(s,px,py,mx,my);pin.setMessage(Objects.equals(AdvancementData.pinnedId(),selected.id())?removeGoal:addGoal);}}
++  private void reindexIfNeeded(){var s=screen.get();if(s==null)return;String lang=Minecraft.getInstance().options.languageCode;var tab=((AdvancementScreenAccess)s).hudinfo$selected();int stamp=Objects.hash(AdvancementData.revision(),lang,tab==null?null:tab.getRootNode().holder());if(seen!=stamp){seen=stamp;language=lang;reindex();}}
+@@ -104,2 +109,2 @@
+-    private void reindex(){var s=screen.get();if(s==null)return;var access=(AdvancementScreenAccess)s;var list=new ArrayList<AdvancementData.View>();String q=query.toLowerCase(Locale.ROOT);for(var tab:access.hudinfo$tabs().values())for(var w:((AdvancementTabAccess)tab).hudinfo$widgets().values()){var v=AdvancementData.view(w.getAdvancement());if(v==null)continue;if(filterValue.equals("COMPLETE")&&!v.done()||filterValue.equals("INCOMPLETE")&&v.done()||filterValue.equals("CURRENT_TAB")&&tab!=access.hudinfo$selected()||Set.of("TASK","GOAL","CHALLENGE").contains(filterValue)&&!v.display().type().name().equals(filterValue))continue;if((v.display().title().getString()+" "+v.display().description().getString()).toLowerCase(Locale.ROOT).contains(q))list.add(v);}results=List.copyOf(list);if(index>=results.size())index=0;filter.setMessage(AdvancementData.text("filter."+filterValue.toLowerCase(Locale.ROOT)));result.setMessage(results.isEmpty()?AdvancementData.text("results",0):AdvancementData.text("result",results.size(),results.get(index).display().title()));result.setTooltip(Minecraft.getInstance().font.width(result.getMessage())>result.getWidth()-10?Tooltip.create(result.getMessage()):null);}
+-  public void choose(AdvancementHolder holder){var s=screen.get();var data=AdvancementData.source();if(s==null||data==null||AdvancementData.view(holder)==null)return;var node=data.tree().get(holder);if(node==null)return;var root=node.root().holder();data.setSelectedTab(root,true);var a=(AdvancementScreenAccess)s;var tab=a.hudinfo$tabs().get(root);if(tab==null)return;var widget=tab.getWidget(holder);if(widget==null)return;var t=(AdvancementTabAccess)tab;t.hudinfo$x(117-widget.getX()-13);t.hudinfo$y(56-widget.getY()-13);t.hudinfo$centered(true);selected=holder;pointerX=Minecraft.getInstance().mouseHandler.getScaledXPos(Minecraft.getInstance().getWindow());pointerY=Minecraft.getInstance().mouseHandler.getScaledYPos(Minecraft.getInstance().getWindow());s.setFocused(pin);refresh();}
++    private void reindex(){var s=screen.get();if(s==null)return;var access=(AdvancementScreenAccess)s;var list=new ArrayList<AdvancementData.View>();String q=query.toLowerCase(Locale.ROOT);for(var tab:access.hudinfo$tabs().values())for(var w:((AdvancementTabAccess)tab).hudinfo$widgets().values()){var v=AdvancementData.view(((dev.hudinfo.mixin.AdvancementNodeAccess)w).hudinfo$node().holder());if(v==null)continue;if(filterValue.equals("COMPLETE")&&!v.done()||filterValue.equals("INCOMPLETE")&&v.done()||filterValue.equals("CURRENT_TAB")&&tab!=access.hudinfo$selected()||Set.of("TASK","GOAL","CHALLENGE").contains(filterValue)&&!v.display().getType().name().equals(filterValue))continue;if((v.display().getTitle().getString()+" "+v.display().getDescription().getString()).toLowerCase(Locale.ROOT).contains(q))list.add(v);}results=List.copyOf(list);if(index>=results.size())index=0;filter.setMessage(AdvancementData.text("filter."+filterValue.toLowerCase(Locale.ROOT)));result.setMessage(results.isEmpty()?AdvancementData.text("results",0):AdvancementData.text("result",results.size(),results.get(index).display().getTitle()));result.setTooltip(Minecraft.getInstance().font.width(result.getMessage())>result.getWidth()-10?Tooltip.create(result.getMessage()):null);}
++  public void choose(AdvancementHolder holder){var s=screen.get();var data=AdvancementData.source();if(s==null||data==null||AdvancementData.view(holder)==null)return;var node=data.getTree().get(holder);if(node==null)return;var root=node.root().holder();data.setSelectedTab(root,true);var a=(AdvancementScreenAccess)s;var tab=a.hudinfo$tabs().get(root);if(tab==null)return;var widget=tab.getWidget(holder);if(widget==null)return;var t=(AdvancementTabAccess)tab;t.hudinfo$x(117-widget.getX()-13);t.hudinfo$y(56-widget.getY()-13);t.hudinfo$centered(true);selected=holder;pointerX=Minecraft.getInstance().mouseHandler.getScaledXPos(Minecraft.getInstance().getWindow());pointerY=Minecraft.getInstance().mouseHandler.getScaledYPos(Minecraft.getInstance().getWindow());s.setFocused(pin);refresh();}
+@@ -129,4 +134,4 @@
+- private static Card card(AdvancementData.View v,MenuOptions o,int width,String mode){var font=Minecraft.getInstance().font;String key=v.id()+"|"+v.known()+"|"+v.done()+"|"+v.percent()+"|"+v.display().hashCode()+"|"+v.completed().hashCode()+"|"+v.remaining().hashCode()+"|"+mode+"|"+width+"|"+Minecraft.getInstance().options.languageCode+"|"+HudInfoClient.instance().themes().resourceRevision()+"|"+o.flag("cardDescriptions")+o.flag("cardCriteria");var old=cards.get(key);if(old!=null)return old;var lines=new ArrayList<Component>();lines.add(v.display().title());if(mode.equals("DETAILED")&&o.flag("cardDescriptions"))lines.add(v.display().description());lines.add(v.done()?AdvancementData.text("complete"):v.known()?AdvancementData.text("progress",v.progress()==null?Component.literal(String.format(Locale.ROOT,"%.0f%%",v.percent()*100)):v.progress(),String.format(Locale.ROOT,"%.0f",v.percent()*100)):AdvancementData.text("unknown"));if(mode.equals("DETAILED")&&o.flag("cardCriteria")){for(String c:v.completed())lines.add(AdvancementData.text("criterion_done",c));for(String c:v.remaining())lines.add(AdvancementData.text("criterion_remaining",c));}var wrapped=lines.stream().flatMap(c->font.split(c,Math.max(40,width)).stream()).limit(40).toList();var result=new Card(wrapped,wrapped.size()*11);cards.put(key,result);while(cards.size()>256)cards.remove(cards.keySet().iterator().next());builds++;return result;}
+- public static void node(GuiGraphicsExtractor g,AdvancementWidget widget,int x,int y){var o=nativeOptions();var v=AdvancementData.view(widget.getAdvancement());if(o==null||v==null)return;var b=binding();drawCard(g,v,x+widget.getX(),y+widget.getY(),o,b!=null&&Objects.equals(b.selected,widget.getAdvancement()));}
+- private static void drawCard(GuiGraphicsExtractor g,AdvancementData.View v,int x,int y,MenuOptions o,boolean focus){if(o.opacity<=0)return;int w=(int)(o.number("cardWidth")*o.number("cardScale")),h=(int)(o.number("cardHeight")*o.number("cardScale"));int px=x+3,py=y;int pad=Math.min((int)o.number("cardPadding"),Math.max(1,(h-16)/2));String state=v.done()?"completedColor":v.display().type()==AdvancementType.GOAL?"goalColor":v.display().type()==AdvancementType.CHALLENGE?"challengeColor":"incompleteColor";int border=argb(o,focus?"focusColor":state);g.fill(px,py,px+w,py+h,argb(o,"cardBackground"));int thickness=focus?Math.max(1,(int)o.number("borderWidth")):(int)o.number("borderWidth");for(int i=0;i<thickness;i++)g.outline(px+i,py+i,w-2*i,h-2*i,i==0?border:argb(o,"cardBorder"));if(o.flag("cardIcons")){g.pose().pushMatrix();try{float scale=(float)Math.min(1,(h-2*pad)/16.);g.pose().translate(px+pad,py+pad).scale(scale);g.item(icon(v),0,0);}finally{g.pose().popMatrix();}}if(o.flag("cardTitles")&&w>=48){float ts=(float)o.number("textScale");g.pose().pushMatrix();try{g.pose().translate(px+22,py+pad).scale(ts);g.text(Minecraft.getInstance().font,Minecraft.getInstance().font.plainSubstrByWidth(v.display().title().getString(),(int)((w-23)/ts)),0,0,argb(o,"cardText"),o.flag("textShadow"));}finally{g.pose().popMatrix();}}if(v.percent()!=null){int size=(int)((w-4)*Math.clamp(v.percent(),0,1));g.fill(px+2,py+h-3,px+2+size,py+h-1,argb(o,v.done()?"completedColor":"incompleteColor"));}}
+- public static void hover(GuiGraphicsExtractor g,AdvancementWidget widget,int mx,int my){var o=nativeOptions();var v=AdvancementData.view(widget.getAdvancement());if(o==null||v==null)return;var c=card(v,o,Math.min(260,Minecraft.getInstance().getWindow().getGuiScaledWidth()-24),o.text("cardMode"));g.setTooltipForNextFrame(Minecraft.getInstance().font,c.lines(),mx,my);}
++ private static Card card(AdvancementData.View v,MenuOptions o,int width,String mode){var font=Minecraft.getInstance().font;String key=v.id()+"|"+v.known()+"|"+v.done()+"|"+v.percent()+"|"+v.display().hashCode()+"|"+v.completed().hashCode()+"|"+v.remaining().hashCode()+"|"+mode+"|"+width+"|"+Minecraft.getInstance().options.languageCode+"|"+HudInfoClient.instance().themes().resourceRevision()+"|"+o.flag("cardDescriptions")+o.flag("cardCriteria");var old=cards.get(key);if(old!=null)return old;var lines=new ArrayList<Component>();lines.add(v.display().getTitle());if(mode.equals("DETAILED")&&o.flag("cardDescriptions"))lines.add(v.display().getDescription());lines.add(v.done()?AdvancementData.text("complete"):v.known()?AdvancementData.text("progress",v.progress()==null?Component.literal(String.format(Locale.ROOT,"%.0f%%",v.percent()*100)):v.progress(),String.format(Locale.ROOT,"%.0f",v.percent()*100)):AdvancementData.text("unknown"));if(mode.equals("DETAILED")&&o.flag("cardCriteria")){for(String c:v.completed())lines.add(AdvancementData.text("criterion_done",c));for(String c:v.remaining())lines.add(AdvancementData.text("criterion_remaining",c));}var wrapped=lines.stream().flatMap(c->font.split(c,Math.max(40,width)).stream()).limit(40).toList();var result=new Card(wrapped,wrapped.size()*11);cards.put(key,result);while(cards.size()>256)cards.remove(cards.keySet().iterator().next());builds++;return result;}
++ public static void node(GuiGraphicsExtractor g,AdvancementWidget widget,int x,int y){var o=nativeOptions();var v=AdvancementData.view(((dev.hudinfo.mixin.AdvancementNodeAccess)widget).hudinfo$node().holder());if(o==null||v==null)return;var b=binding();drawCard(g,v,x+widget.getX(),y+widget.getY(),o,b!=null&&Objects.equals(b.selected,((dev.hudinfo.mixin.AdvancementNodeAccess)widget).hudinfo$node().holder()));}
++ private static void drawCard(GuiGraphicsExtractor g,AdvancementData.View v,int x,int y,MenuOptions o,boolean focus){if(o.opacity<=0)return;int w=(int)(o.number("cardWidth")*o.number("cardScale")),h=(int)(o.number("cardHeight")*o.number("cardScale"));int px=x+3,py=y;int pad=Math.min((int)o.number("cardPadding"),Math.max(1,(h-16)/2));String state=v.done()?"completedColor":v.display().getType()==AdvancementType.GOAL?"goalColor":v.display().getType()==AdvancementType.CHALLENGE?"challengeColor":"incompleteColor";int border=argb(o,focus?"focusColor":state);g.fill(px,py,px+w,py+h,argb(o,"cardBackground"));int thickness=focus?Math.max(1,(int)o.number("borderWidth")):(int)o.number("borderWidth");for(int i=0;i<thickness;i++)g.outline(px+i,py+i,w-2*i,h-2*i,i==0?border:argb(o,"cardBorder"));if(o.flag("cardIcons")){g.pose().pushMatrix();try{float scale=(float)Math.min(1,(h-2*pad)/16.);g.pose().translate(px+pad,py+pad).scale(scale);g.item(icon(v),0,0);}finally{g.pose().popMatrix();}}if(o.flag("cardTitles")&&w>=48){float ts=(float)o.number("textScale");g.pose().pushMatrix();try{g.pose().translate(px+22,py+pad).scale(ts);g.text(Minecraft.getInstance().font,Minecraft.getInstance().font.plainSubstrByWidth(v.display().getTitle().getString(),(int)((w-23)/ts)),0,0,argb(o,"cardText"),o.flag("textShadow"));}finally{g.pose().popMatrix();}}if(v.percent()!=null){int size=(int)((w-4)*Math.clamp(v.percent(),0,1));g.fill(px+2,py+h-3,px+2+size,py+h-1,argb(o,v.done()?"completedColor":"incompleteColor"));}}
++ public static void hover(GuiGraphicsExtractor g,AdvancementWidget widget,int mx,int my){var o=nativeOptions();var v=AdvancementData.view(((dev.hudinfo.mixin.AdvancementNodeAccess)widget).hudinfo$node().holder());if(o==null||v==null)return;var c=card(v,o,Math.min(260,Minecraft.getInstance().getWindow().getGuiScaledWidth()-24),o.text("cardMode"));g.setTooltipForNextFrame(Minecraft.getInstance().font,c.lines(),mx,my);}
+@@ -137,1 +142,1 @@
+-     var template=v.display().icon();
++     var template=v.display().getIcon();
+@@ -151,1 +156,1 @@
+- private static TreePlan projected(MenuOptions o){var source=AdvancementData.source();if(source==null)return null;var active=binding();var root=active==null?null:((AdvancementScreenAccess)active.screen.get()).hudinfo$selected();AdvancementHolder rootId=root==null?null:root.getRootAdvancement();var values=AdvancementData.available();if(rootId==null&&!values.isEmpty())rootId=source.tree().get(values.getFirst().holder()).root().holder();String key=AdvancementData.revision()+"|"+rootId+"|"+o.number("cardWidth")+"|"+o.number("cardHeight")+"|"+o.number("cardScale");if(key.equals(treeKey))return treePlan;var list=new ArrayList<Projection>();var lookup=new HashMap<AdvancementHolder,Projection>();int minX=0,minY=0,maxX=26,maxY=26;for(var v:values){var n=source.tree().get(v.holder());if(n==null||!n.root().holder().equals(rootId))continue;int x=(int)Math.floor(n.x()*(o.number("cardWidth")*o.number("cardScale")+8)),y=(int)Math.floor(n.y()*(o.number("cardHeight")*o.number("cardScale")+8));var p=new Projection(v,n,x,y);list.add(p);lookup.put(v.holder(),p);minX=Math.min(minX,x);minY=Math.min(minY,y);maxX=Math.max(maxX,x+(int)(o.number("cardWidth")*o.number("cardScale"))+3);maxY=Math.max(maxY,y+(int)(o.number("cardHeight")*o.number("cardScale")));}treeKey=key;return treePlan=new TreePlan(List.copyOf(list),Map.copyOf(lookup),minX,minY,maxX-minX,maxY-minY);}
++ private static TreePlan projected(MenuOptions o){var source=AdvancementData.source();if(source==null)return null;var active=binding();var root=active==null?null:((AdvancementScreenAccess)active.screen.get()).hudinfo$selected();AdvancementHolder rootId=root==null?null:root.getRootNode().holder();var values=AdvancementData.available();if(rootId==null&&!values.isEmpty())rootId=source.getTree().get(values.getFirst().holder()).root().holder();String key=AdvancementData.revision()+"|"+rootId+"|"+o.number("cardWidth")+"|"+o.number("cardHeight")+"|"+o.number("cardScale");if(key.equals(treeKey))return treePlan;var list=new ArrayList<Projection>();var lookup=new HashMap<AdvancementHolder,Projection>();int minX=0,minY=0,maxX=26,maxY=26;for(var v:values){var n=source.getTree().get(v.holder());if(n==null||!n.root().holder().equals(rootId))continue;int x=(int)Math.floor(v.display().getX()*(o.number("cardWidth")*o.number("cardScale")+8)),y=(int)Math.floor(v.display().getY()*(o.number("cardHeight")*o.number("cardScale")+8));var p=new Projection(v,n,x,y);list.add(p);lookup.put(v.holder(),p);minX=Math.min(minX,x);minY=Math.min(minY,y);maxX=Math.max(maxX,x+(int)(o.number("cardWidth")*o.number("cardScale"))+3);maxY=Math.max(maxY,y+(int)(o.number("cardHeight")*o.number("cardScale")));}treeKey=key;return treePlan=new TreePlan(List.copyOf(list),Map.copyOf(lookup),minX,minY,maxX-minX,maxY-minY);}
+--- a/dev/hudinfo/mixin/AdvancementReceiptMixin.java
++++ b/dev/hudinfo/mixin/AdvancementReceiptMixin.java
+@@ -4,1 +4,1 @@
+- @Inject(method="update",at=@At("HEAD")) private void before(ClientboundUpdateAdvancementsPacket p,CallbackInfo ci){AdvancementData.incoming(!p.shouldReset()&&p.added().isEmpty()&&p.removed().isEmpty());}
++ @Inject(method="update",at=@At("HEAD")) private void before(ClientboundUpdateAdvancementsPacket p,CallbackInfo ci){AdvancementData.incoming(!p.shouldReset()&&p.getAdded().isEmpty()&&p.getRemoved().isEmpty());}
+--- a/dev/hudinfo/mixin/AdvancementScreenMixin.java
++++ b/dev/hudinfo/mixin/AdvancementScreenMixin.java
+@@ -16,1 +16,1 @@
+- @Inject(method="onAdvancementsUpdated",at=@At("HEAD"),cancellable=true) private void progressOnly(CallbackInfo ci){var a=(AdvancementScreenAccess)this;if(AdvancementPresentation.binding()==null||!AdvancementPresentation.binding().active()||!AdvancementData.progressOnly()||((Object)this).getClass()!=AdvancementsScreen.class||a.hudinfo$tabs().isEmpty())return;var p=a.hudinfo$data().progress();for(var tab:a.hudinfo$tabs().values())for(var widget:((AdvancementTabAccess)tab).hudinfo$widgets().values())widget.setProgress(p.get(widget.getAdvancement()));ci.cancel();}
++ // This listener receives each progress update separately from the native tree.
+--- a/dev/hudinfo/mixin/AdvancementWidgetMixin.java
++++ b/dev/hudinfo/mixin/AdvancementWidgetMixin.java
+@@ -8,2 +8,2 @@
+- @Inject(method="isMouseOver",at=@At("HEAD"),cancellable=true) private void hit(int sx,int sy,int mx,int my,CallbackInfoReturnable<Boolean> cir){var o=AdvancementPresentation.nativeOptions();if(o==null)return;var w=(AdvancementWidget)(Object)this;cir.setReturnValue(AdvancementData.view(w.getAdvancement())!=null&&mx>=sx+w.getX()+3&&mx<sx+w.getX()+3+o.number("cardWidth")*o.number("cardScale")&&my>=sy+w.getY()&&my<sy+w.getY()+o.number("cardHeight")*o.number("cardScale"));}
+- @WrapMethod(method="extractHover") private void hover(GuiGraphicsExtractor g,int x,int y,float f,int a,int b,int c,Operation<Void> original){var o=AdvancementPresentation.nativeOptions();if(o==null||o.text("cardMode").equals("STANDARD")){original.call(g,x,y,f,a,b,c);return;}var mc=net.minecraft.client.Minecraft.getInstance();AdvancementPresentation.hover(g,(AdvancementWidget)(Object)this,(int)mc.mouseHandler.getScaledXPos(mc.getWindow()),(int)mc.mouseHandler.getScaledYPos(mc.getWindow()));}
++ @Inject(method="isMouseOver",at=@At("HEAD"),cancellable=true) private void hit(int sx,int sy,int mx,int my,CallbackInfoReturnable<Boolean> cir){var o=AdvancementPresentation.nativeOptions();if(o==null)return;var w=(AdvancementWidget)(Object)this;cir.setReturnValue(AdvancementData.view(((dev.hudinfo.mixin.AdvancementNodeAccess)w).hudinfo$node().holder())!=null&&mx>=sx+w.getX()+3&&mx<sx+w.getX()+3+o.number("cardWidth")*o.number("cardScale")&&my>=sy+w.getY()&&my<sy+w.getY()+o.number("cardHeight")*o.number("cardScale"));}
++ @WrapMethod(method="extractHover") private void hover(GuiGraphicsExtractor g,int x,int y,float f,int a,int b,Operation<Void> original){var o=AdvancementPresentation.nativeOptions();if(o==null||o.text("cardMode").equals("STANDARD")){original.call(g,x,y,f,a,b);return;}var mc=net.minecraft.client.Minecraft.getInstance();AdvancementPresentation.hover(g,(AdvancementWidget)(Object)this,(int)mc.mouseHandler.getScaledXPos(mc.getWindow()),(int)mc.mouseHandler.getScaledYPos(mc.getWindow()));}
+--- a/dev/hudinfo/mixin/BrewingPresentationProgressMixin.java
++++ b/dev/hudinfo/mixin/BrewingPresentationProgressMixin.java
+@@ -26,2 +26,2 @@
+-        double brew=menu.getBrewingTicks()>0&&menu.getTotalBrewingTicks()>0?1-menu.getBrewingTicks()/(double)menu.getTotalBrewingTicks():0;
+-        double fuel=menu.getTotalFuel()>0?menu.getFuel()/(double)menu.getTotalFuel():0;
++        double brew=menu.getBrewingTicks()>0?1-menu.getBrewingTicks()/(double)400:0;
++        double fuel=menu.getFuel()/(double)net.minecraft.world.level.block.entity.BrewingStandBlockEntity.FUEL_USES;
+--- a/dev/hudinfo/inventory/interaction/BundleActionAdapter.java
++++ b/dev/hudinfo/inventory/interaction/BundleActionAdapter.java
+@@ -22,1 +22,1 @@
+-        }else if(contents.asMutable().tryInsert(cursor.copy())>0)result.add(Action.INSERT);
++        }else if(new net.minecraft.world.item.component.BundleContents.Mutable(contents).tryInsert(cursor.copy())>0)result.add(Action.INSERT);
+--- a/dev/hudinfo/inventory/preview/ContainerBrowser.java
++++ b/dev/hudinfo/inventory/preview/ContainerBrowser.java
+@@ -194,1 +194,1 @@
+-          historyOpeningCodepoint=e.keycode();
++          historyOpeningCodepoint=-1;
+--- a/dev/hudinfo/interaction/ContainerKnowledge.java
++++ b/dev/hudinfo/interaction/ContainerKnowledge.java
+@@ -77,1 +77,1 @@
+- public static void sent(net.minecraft.network.protocol.game.ServerboundUseItemOnPacket p){if(using&&pending!=null&&p.hitResult().getBlockPos().asLong()==pending.clicked)pending.sequence=p.sequence();}
++ public static void sent(net.minecraft.network.protocol.game.ServerboundUseItemOnPacket p){if(using&&pending!=null&&p.getHitResult().getBlockPos().asLong()==pending.clicked)pending.sequence=p.getSequence();}
+--- a/dev/hudinfo/inventory/preview/ContainerPreview.java
++++ b/dev/hudinfo/inventory/preview/ContainerPreview.java
+@@ -130,1 +130,1 @@
+-                ? InputConstants.UNKNOWN : InputConstants.Type.KEYBOARD.getOrCreate(requested);
++                ? InputConstants.UNKNOWN : dev.hudinfo.compat.LegacyKeys.binding(requested);
+@@ -140,2 +140,2 @@
+-        int code = bound.getValue();
+-        if (bound == InputConstants.UNKNOWN || (bound.getType() == InputConstants.Type.KEYBOARD && code >= 4 && code <= 512)) {
++        int code = dev.hudinfo.compat.LegacyKeys.code(bound.getValue());
++        if (bound == InputConstants.UNKNOWN || (bound.getType() == InputConstants.Type.KEYSYM && code >= 4 && code <= 512)) {
+@@ -158,1 +158,1 @@
+-        return configuredPin == InputConstants.UNKNOWN ? pinKey.isUnbound() : pinKey.matches(configuredPin);
++        return configuredPin == InputConstants.UNKNOWN ? pinKey.isUnbound() : InputConstants.getKey(pinKey.saveString()).equals(configuredPin);
+--- a/dev/hudinfo/inventory/container/ContainerScreenAdapter.java
++++ b/dev/hudinfo/inventory/container/ContainerScreenAdapter.java
+@@ -470,1 +470,1 @@
+-    public double progress(){var m=screen.get().getMenu();if(m instanceof AbstractFurnaceMenu f)return f.getBurnProgress();if(m instanceof BrewingStandMenu b)return b.getTotalBrewingTicks()>0?1-(double)b.getBrewingTicks()/b.getTotalBrewingTicks():Double.NaN;return Double.NaN;}
++    public double progress(){var m=screen.get().getMenu();if(m instanceof AbstractFurnaceMenu f)return f.getBurnProgress();if(m instanceof BrewingStandMenu b)return 1-(double)b.getBrewingTicks()/400;return Double.NaN;}
+--- a/dev/hudinfo/food/FoodInfo.java
++++ b/dev/hudinfo/food/FoodInfo.java
+@@ -119,1 +119,1 @@
+-    private static ItemStackTemplate key(ItemStack stack) { return stack.isEmpty() || !stack.has(DataComponents.FOOD)?null:ItemStackTemplate.fromNonEmptyStack(stack,1); }
++    private static ItemStackTemplate key(ItemStack stack) { return stack.isEmpty() || !stack.has(DataComponents.FOOD)?null:ItemStackTemplate.fromNonEmptyStack(stack).withCount(1); }
+--- a/dev/hudinfo/notification/InventoryToastSpace.java
++++ b/dev/hudinfo/notification/InventoryToastSpace.java
+@@ -149,2 +149,2 @@
+-                titles.add(new Heading(instance.hudinfo$slot(), display.get().type().getDisplayName(),
+-                    display.get().title(), 16));
++                titles.add(new Heading(instance.hudinfo$slot(), display.get().getType().getDisplayName(),
++                    display.get().getTitle(), 16));
+--- a/dev/hudinfo/mixin/ItemTooltipPresentationMixin.java
++++ b/dev/hudinfo/mixin/ItemTooltipPresentationMixin.java
+@@ -8,4 +8,4 @@
+- @WrapMethod(method="setTooltipForNextFrame(Lnet/minecraft/client/gui/Font;Ljava/util/List;Ljava/util/Optional;IILnet/minecraft/resources/Identifier;Z)V")
+- private void hudinfo$bind(Font font,List<Component> lines,Optional<TooltipComponent> image,int x,int y,Identifier style,boolean flag,Operation<Void> original){var request=TooltipPresentation.claim(lines);hudinfo$pending=request;try{boolean known=request!=null&&!request.foreignText()&&style==null&&image.map(v->v.getClass()==BundleContents.class).orElse(true);original.call(font,known?TooltipPresentation.structured(lines,TooltipPresentation.options(),request.stack()):lines,image,x,y,style,flag);}finally{hudinfo$pending=null;}}
+- @Inject(method="setTooltipForNextFrameInternal(Lnet/minecraft/client/gui/Font;Ljava/util/List;IILnet/minecraft/client/gui/screens/inventory/tooltip/ClientTooltipPositioner;Lnet/minecraft/resources/Identifier;ZZ)V",at=@At("HEAD"))
+- private void hudinfo$list(Font f,List<ClientTooltipComponent> lines,int x,int y,ClientTooltipPositioner p,Identifier style,boolean a,boolean b,CallbackInfo ci){hudinfo$requests.clear();if(hudinfo$pending!=null)hudinfo$requests.put(lines,hudinfo$pending);}
++ @WrapMethod(method="setTooltipForNextFrame(Lnet/minecraft/client/gui/Font;Ljava/util/List;Ljava/util/Optional;IILnet/minecraft/resources/Identifier;)V")
++ private void hudinfo$bind(Font font,List<Component> lines,Optional<TooltipComponent> image,int x,int y,Identifier style,Operation<Void> original){var request=TooltipPresentation.claim(lines);hudinfo$pending=request;try{boolean known=request!=null&&!request.foreignText()&&style==null&&image.map(v->v.getClass()==BundleContents.class).orElse(true);original.call(font,known?TooltipPresentation.structured(lines,TooltipPresentation.options(),request.stack()):lines,image,x,y,style);}finally{hudinfo$pending=null;}}
++ @Inject(method="setTooltipForNextFrameInternal(Lnet/minecraft/client/gui/Font;Ljava/util/List;IILnet/minecraft/client/gui/screens/inventory/tooltip/ClientTooltipPositioner;Lnet/minecraft/resources/Identifier;Z)V",at=@At("HEAD"))
++ private void hudinfo$list(Font f,List<ClientTooltipComponent> lines,int x,int y,ClientTooltipPositioner p,Identifier style,boolean a,CallbackInfo ci){hudinfo$requests.clear();if(hudinfo$pending!=null)hudinfo$requests.put(lines,hudinfo$pending);}
+@@ -13,1 +13,1 @@
+- private void hudinfo$present(Font f,List<ClientTooltipComponent> lines,int x,int y,ClientTooltipPositioner p,Identifier style,boolean flag,CallbackInfo ci){var r=hudinfo$requests.remove(lines);if(TooltipPresentation.render((GuiGraphicsExtractor)(Object)this,f,lines,x,y,p,style,r))ci.cancel();}
++ private void hudinfo$present(Font f,List<ClientTooltipComponent> lines,int x,int y,ClientTooltipPositioner p,Identifier style,CallbackInfo ci){var r=hudinfo$requests.remove(lines);if(TooltipPresentation.render((GuiGraphicsExtractor)(Object)this,f,lines,x,y,p,style,r))ci.cancel();}
+--- a/dev/hudinfo/recipe/JeiRecipePlugin.java
++++ b/dev/hudinfo/recipe/JeiRecipePlugin.java
+@@ -27,47 +27,31 @@
+- private java.util.List<dev.hudinfo.inventory.preview.PreviewLayout.Rect> overlayAreas=java.util.List.of();
+-
+- /** JEI overlays can hide their grid while detached utility buttons still own input. */
+- private java.util.List<dev.hudinfo.inventory.preview.PreviewLayout.Rect> overlayAreas(){
+-  var r=runtime.get();if(r==null)return java.util.List.of();var gui=r.getGuiRuntime();
+-  var a=gui.getIngredientListOverlay();var b=gui.getBookmarkOverlay();
+-  var areas=new java.util.ArrayList<dev.hudinfo.inventory.preview.PreviewLayout.Rect>();
+-  if(a.isListDisplayed())addArea(areas,a.getBounds());
+-  if(b.isListDisplayed())addArea(areas,b.getBounds());
+-  gui.getConfigButton().filter(mezz.jei.api.gui.buttons.ButtonSnapshot::visible).ifPresent(v->addArea(areas,v.bounds()));
+-  var bookmark=gui.getBookmarkToggleButton();bookmark.filter(mezz.jei.api.gui.buttons.ButtonSnapshot::visible).ifPresent(v->addArea(areas,v.bounds()));
+-  detachedHistory(areas,b,bookmark);
+-  if(!areas.equals(overlayAreas))overlayAreas=java.util.List.copyOf(areas);
+-  return overlayAreas;
+- }
+- private static void addArea(java.util.List<dev.hudinfo.inventory.preview.PreviewLayout.Rect> areas,net.minecraft.client.gui.navigation.ScreenRectangle r){
+-  if(r.width()>0&&r.height()>0)areas.add(new dev.hudinfo.inventory.preview.PreviewLayout.Rect(r.left(),r.top(),r.width(),r.height()));
+- }
+- /** JEI 31 exposes no history snapshot API. Read only its concrete geometry; never invoke input or change state.
+-  * An incompatible implementation reserves the measured utility row rather than guessing a button position. */
+- private static java.lang.reflect.Field historyButton,historyOverlay;
+- private static Class<?> historyOwner;
+- private static boolean historyReadable;
+- private static void detachedHistory(java.util.List<dev.hudinfo.inventory.preview.PreviewLayout.Rect> areas,IBookmarkOverlay overlay,java.util.Optional<mezz.jei.api.gui.buttons.ButtonSnapshot> bookmark){
+-  if(bookmark.isEmpty()||!bookmark.get().visible())return;
+-  try{
+-   var type=overlay.getClass();
+-   if(type!=historyOwner){historyOwner=type;historyReadable=false;
+-    if(!type.getName().equals("mezz.jei.gui.overlay.bookmarks.BookmarkOverlay"))throw new ReflectiveOperationException("Unknown JEI bookmark implementation");
+-    historyButton=type.getDeclaredField("historyButton");historyOverlay=type.getDeclaredField("lookupHistoryOverlay");
+-    historyReadable=historyButton.trySetAccessible()&&historyOverlay.trySetAccessible();
+-   }
+-   if(!historyReadable)throw new ReflectiveOperationException("JEI history geometry unavailable");
+-   Object button=historyButton.get(overlay);
+-   var snapshot=(mezz.jei.api.gui.buttons.ButtonSnapshot)button.getClass().getMethod("getSnapshot",boolean.class).invoke(button,true);
+-   if(snapshot.visible())addArea(areas,snapshot.bounds());
+-   Object history=historyOverlay.get(overlay);
+-   if(Boolean.TRUE.equals(history.getClass().getMethod("isListDisplayed").invoke(history))){
+-    Object rect=history.getClass().getMethod("getArea").invoke(history);
+-    addArea(areas,(net.minecraft.client.gui.navigation.ScreenRectangle)rect.getClass().getMethod("toScreenRectangle").invoke(rect));
+-   }
+-  }catch(ReflectiveOperationException|RuntimeException ex){
+-   var bounds=bookmark.get().bounds();var screen=net.minecraft.client.Minecraft.getInstance().gui.screen();
+-   if(screen!=null&&bounds.height()>0)areas.add(new dev.hudinfo.inventory.preview.PreviewLayout.Rect(0,bounds.top(),screen.width,bounds.height()));
+-  }
+- }
+- private void publish(){RecipeViewer.offer(new RecipeViewer.Adapter(){public boolean ready(){var r=runtime.get();return r!=null&&r.getGuiRuntime()!=null;}public java.util.List<dev.hudinfo.inventory.preview.PreviewLayout.Rect> reservedAreas(){return overlayAreas();}public boolean reserved(int x,int y){for(var a:overlayAreas())if(x>=a.x()&&x<a.x()+a.width()&&y>=a.y()&&y<a.y()+a.height())return true;return false;}public boolean isOpen(){var r=runtime.get();return r!=null&&r.getGuiRuntime().getRecipesGui().isOpen();}public boolean open(ItemStack stack,RecipeViewer.Action action){var r=runtime.get();if(r==null)return false;var ingredient=r.getIngredientManager().createTypedIngredient(VanillaTypes.ITEM_STACK,stack,false);if(ingredient.isEmpty())return false;var focus=r.getJeiHelpers().getFocusFactory().createFocus(action==RecipeViewer.Action.RECIPES?RecipeIngredientRole.OUTPUT:RecipeIngredientRole.INPUT,ingredient.get());r.getGuiRuntime().getRecipesGui().show(List.of(focus));return r.getGuiRuntime().getRecipesGui().isOpen();}});}
++    // JEI 29 and 30 expose the hovered ingredient and parent screen, but do not
++    // expose the newer immutable button and overlay rectangles.
++    private boolean ownsPointer() {
++        var r = runtime.get();
++        return r != null && (r.getIngredientListOverlay().getIngredientUnderMouse().isPresent()
++                || r.getBookmarkOverlay().getIngredientUnderMouse().isPresent());
++    }
++    private boolean recipesVisible() {
++        var r = runtime.get();
++        if (r == null) return false;
++        var screen = net.minecraft.client.Minecraft.getInstance().gui.screen();
++        return screen != null && (screen instanceof IRecipesGui
++                || screen.getClass().getName().startsWith("mezz.jei.") && r.getRecipesGui().getParentScreen().isPresent());
++    }
++    private void publish() {
++        RecipeViewer.offer(new RecipeViewer.Adapter() {
++            public boolean ready() { return runtime.get() != null; }
++            public boolean reserved(int x, int y) { return ownsPointer(); }
++            public boolean isOpen() { return recipesVisible(); }
++            public boolean open(ItemStack stack, RecipeViewer.Action action) {
++                var r = runtime.get();
++                if (r == null) return false;
++                var ingredient = r.getIngredientManager().createTypedIngredient(VanillaTypes.ITEM_STACK, stack, false);
++                if (ingredient.isEmpty()) return false;
++                var role = action == RecipeViewer.Action.RECIPES ? RecipeIngredientRole.OUTPUT : RecipeIngredientRole.INPUT;
++                var focus = r.getJeiHelpers().getFocusFactory().createFocus(role, ingredient.get());
++                r.getRecipesGui().show(List.of(focus));
++                return recipesVisible();
++            }
++        });
++    }
+--- a/dev/hudinfo/mixin/ListNativeAccess.java
++++ b/dev/hudinfo/mixin/ListNativeAccess.java
+@@ -4,1 +4,1 @@
+- @Mixin(JoinMultiplayerScreen.class)public interface Join {@Accessor("serverSelectionList")ServerSelectionList hudinfo$list();@Accessor("joinButton")Button hudinfo$join();@Accessor("editButton")Button hudinfo$edit();@Accessor("deleteButton")Button hudinfo$delete();}
++ @Mixin(JoinMultiplayerScreen.class)public interface Join {@Accessor("serverSelectionList")ServerSelectionList hudinfo$list();@Accessor("selectButton")Button hudinfo$join();@Accessor("editButton")Button hudinfo$edit();@Accessor("deleteButton")Button hudinfo$delete();}
+--- a/dev/hudinfo/hud/MenuCursor.java
++++ b/dev/hudinfo/hud/MenuCursor.java
+@@ -12,3 +12,2 @@
+-import org.lwjgl.sdl.SDLMouse;
+-import org.lwjgl.sdl.SDLPixels;
+-import org.lwjgl.sdl.SDLSurface;
++import org.lwjgl.glfw.GLFW;
++import org.lwjgl.glfw.GLFWImage;
+@@ -66,3 +65,2 @@
+-            var surface=SDLSurface.SDL_CreateSurfaceFrom(1,1,SDLPixels.SDL_PIXELFORMAT_RGBA32,pixels,4);
+-            if(surface==null)return;
+-            try{handle=SDLMouse.SDL_CreateColorCursor(surface,0,0);}finally{SDLSurface.SDL_DestroySurface(surface);}
++            var image=GLFWImage.calloc(memory).width(1).height(1).pixels(pixels);
++            handle=GLFW.glfwCreateCursor(image,0,0);
+@@ -73,2 +71,2 @@
+-    public void restore(){if(handle!=0&&SDLMouse.SDL_GetCursor()==handle)CursorType.DEFAULT.select();selected=false;pressed=false;}
+-    public void close(){restore();if(handle!=0)SDLMouse.SDL_DestroyCursor(handle);handle=0;transparent=null;draftView=null;draftSnapshot=null;}
++    public void restore(){if(selected&&handle!=0)CursorType.DEFAULT.select(Minecraft.getInstance().getWindow());selected=false;pressed=false;}
++    public void close(){restore();if(handle!=0)GLFW.glfwDestroyCursor(handle);handle=0;transparent=null;draftView=null;draftSnapshot=null;}
+--- a/dev/hudinfo/notification/NativeNotifications.java
++++ b/dev/hudinfo/notification/NativeNotifications.java
+@@ -123,1 +123,1 @@
+- else if(toast instanceof AdvancementToast){kind="advancement";var a=(ToastNativeAccess.Advancement)toast;var display=a.hudinfo$advancement().value().display();if(display.isPresent()){lines.add(display.get().type().getDisplayName().getVisualOrderText());lines.add(display.get().title().getVisualOrderText());}icon=a.hudinfo$item().copy();}
++ else if(toast instanceof AdvancementToast){kind="advancement";var a=(ToastNativeAccess.Advancement)toast;var display=a.hudinfo$advancement().value().display();if(display.isPresent()){lines.add(display.get().getType().getDisplayName().getVisualOrderText());lines.add(display.get().getTitle().getVisualOrderText());}icon=a.hudinfo$item().copy();}
+--- a/dev/hudinfo/mixin/ProtectionGameModeMixin.java
++++ b/dev/hudinfo/mixin/ProtectionGameModeMixin.java
+@@ -16,2 +16,0 @@
+- @Inject(method="dropItem",at=@At("HEAD"),cancellable=true)
+- private void drop(LocalPlayer player,boolean all,CallbackInfo ci){if(InventoryProtection.vetoDrop())ci.cancel();}
+--- a/dev/hudinfo/inventory/preview/StandardContainerAdapter.java
++++ b/dev/hudinfo/inventory/preview/StandardContainerAdapter.java
+@@ -25,1 +25,1 @@
+-            public int size(){return identity()==null?0:bag?bundle.size():container.size();}
++            public int size(){return identity()==null?0:bag?bundle.size():Math.toIntExact(container.allItemsCopyStream().count());}
+@@ -34,1 +34,1 @@
+-                else {int i=0;var it=container.itemCopies().iterator();while(it.hasNext())result.add(new SlotData(i++,it.next()));}
++                else {int i=0;var it=container.allItemsCopyStream().iterator();while(it.hasNext())result.add(new SlotData(i++,it.next()));}
+--- a/dev/hudinfo/interaction/StationInfo.java
++++ b/dev/hudinfo/interaction/StationInfo.java
+@@ -149,1 +149,1 @@
+-        int left = menu.getBrewingTicks(), total = menu.getTotalBrewingTicks();
++        int left = menu.getBrewingTicks(), total = 400;
+@@ -158,1 +158,1 @@
+-        int fuel = menu.getFuel(), maximum = menu.getTotalFuel();
++        int fuel = menu.getFuel(), maximum = net.minecraft.world.level.block.entity.BrewingStandBlockEntity.FUEL_USES;
+--- a/dev/hudinfo/ui/StudioCoordinates.java
++++ b/dev/hudinfo/ui/StudioCoordinates.java
+@@ -13,1 +13,1 @@
+- public static Metrics metrics(){var w=Minecraft.getInstance().getWindow();return resolve(w.getWidth(),w.getHeight(),w.getPixelDensity(),w.getGuiScale());}
++ public static Metrics metrics(){var w=Minecraft.getInstance().getWindow();return resolve(w.getWidth(),w.getHeight(),(double)w.getWidth()/Math.max(1,w.getScreenWidth()),w.getGuiScale());}
+--- a/dev/hudinfo/vanilla/VanillaHud.java
++++ b/dev/hudinfo/vanilla/VanillaHud.java
+@@ -87,1 +87,0 @@
+-        register(VanillaPart.EXPERIENCE,VanillaHudElements.INFO_BAR_FOREGROUND);
+@@ -93,1 +92,1 @@
+-        var wrapper=new BoundLayer(part,layer.equals(VanillaHudElements.INFO_BAR_FOREGROUND));
++        var wrapper=new BoundLayer(part,false);
+@@ -186,1 +185,1 @@
+-            case HEALTH->{int size=player?HudStatusBarHeightRegistry.getElementHeight(VanillaHudElements.HEALTH_BAR):10;x=w/2-91;y=h-(player?HudStatusBarHeightRegistry.getHeight(VanillaHudElements.HEALTH_BAR):39)-2;bh=size+3;}
++            case HEALTH->{int size=player?dev.hudinfo.compat.LegacyHud.height(VanillaHudElements.HEALTH_BAR):10;x=w/2-91;y=h-(player?HudStatusBarHeightRegistry.getHeight(VanillaHudElements.HEALTH_BAR):39)-2;bh=size+3;}
+--- a/dev/hudinfo/vanilla/VanillaPreview.java
++++ b/dev/hudinfo/vanilla/VanillaPreview.java
+@@ -31,1 +31,1 @@
+-            if(layer!=null&&net.fabricmc.fabric.api.client.rendering.v1.hud.HudStatusBarHeightRegistry.getElementHeight(layer)==0)return new VanillaGeometry.NativeBox(box.x(),box.y()-10,box.width(),box.height());
++            if(layer!=null&&dev.hudinfo.compat.LegacyHud.height(layer)==0)return new VanillaGeometry.NativeBox(box.x(),box.y()-10,box.width(),box.height());

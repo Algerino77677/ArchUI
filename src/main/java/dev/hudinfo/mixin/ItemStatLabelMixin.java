@@ -1,0 +1,3 @@
+package dev.hudinfo.mixin;
+import dev.hudinfo.menu.*;import net.minecraft.client.gui.components.AbstractSelectionList;import org.spongepowered.asm.mixin.*;import org.spongepowered.asm.mixin.injection.*;import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
+@Mixin(targets="net.minecraft.client.gui.screens.achievement.StatsScreen$ItemStatisticsList$ItemRow")public abstract class ItemStatLabelMixin implements ListScreens.EntryLabel {@Shadow @Final private net.minecraft.world.item.Item item;public String hudinfo$label(){return item.getDefaultInstance().getHoverName().getString();}}

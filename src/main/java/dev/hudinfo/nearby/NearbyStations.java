@@ -1,0 +1,66 @@
+package dev.hudinfo.nearby;
+
+import dev.hudinfo.HudInfoClient;
+import dev.hudinfo.menu.MenuOptions;
+import dev.hudinfo.protection.InventoryProtection;
+import java.lang.ref.WeakReference;
+import java.util.*;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.inventory.*;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.inventory.*;
+import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.level.block.*;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.ChestType;
+import net.minecraft.world.phys.*;
+
+/** One explicit close/use attempt. Menu receipt never claims server-confirmed BlockPos. */
+public final class NearbyStations {
+ public static final String ID="nearby_access";
+ public enum Kind {
+  CRAFTING(MenuType.CRAFTING,false),FURNACE(MenuType.FURNACE,false),BLAST(MenuType.BLAST_FURNACE,false),SMOKER(MenuType.SMOKER,false),ANVIL(MenuType.ANVIL,false),SMITHING(MenuType.SMITHING,false),STONECUTTER(MenuType.STONECUTTER,false),GRINDSTONE(MenuType.GRINDSTONE,false),LOOM(MenuType.LOOM,false),CARTOGRAPHY(MenuType.CARTOGRAPHY_TABLE,false),ENCHANTING(MenuType.ENCHANTMENT,false),BREWING(MenuType.BREWING_STAND,false),CHEST(MenuType.GENERIC_9x3,true),DOUBLE_CHEST(MenuType.GENERIC_9x6,true),BARREL(MenuType.GENERIC_9x3,true),SHULKER(MenuType.SHULKER_BOX,true),HOPPER(MenuType.HOPPER,true),DISPENSER(MenuType.GENERIC_3x3,true),DROPPER(MenuType.GENERIC_3x3,true);
+  public final MenuType<?> menu;public final boolean storage;Kind(MenuType<?> m,boolean s){menu=m;storage=s;}
+ }
+ public record Target(BlockPos pos,Kind kind,BlockState state,BlockHitResult hit,double distance) {}
+ public record Trail(long epoch,Identifier dimension,BlockPos pos,Kind kind,net.minecraft.world.item.Item icon) {}
+ private static WeakReference<net.minecraft.client.multiplayer.ClientLevel> world=new WeakReference<>(null);
+ private static WeakReference<net.minecraft.client.multiplayer.ClientPacketListener> connection=new WeakReference<>(null);
+ private static long epoch;private static List<Target> targets=List.of();private static final ArrayList<Trail> trail=new ArrayList<>();
+ private static Target pending;private static WeakReference<AbstractContainerScreen<?>> origin=new WeakReference<>(null);private static int sourceMenu,openedMenu=-1;private static long deadline;private static Vec3 start;private static boolean dispatched;private static String status="idle";private static int ticks;private static Vec3 scanAt;public static long scans,uses,opens;
+ public static List<Target> targets(){return targets;}public static List<Trail> history(){return List.copyOf(trail);}public static String status(){return status;}public static boolean pending(){return pending!=null;}public static long epoch(){return epoch;}
+ public static MenuOptions options(){return HudInfoClient.instance().themes().menu(HudInfoClient.instance().configs().current(),ID);}
+ public static boolean enabled(){var a=HudInfoClient.instance();return a!=null&&a.configs().current().enabled&&(a.configs().current().modules.get(ID)==null||a.configs().current().modules.get(ID).enabled)&&options().flag("nearbyEnabled");}
+ public static net.minecraft.network.chat.MutableComponent text(String key,Object...args){return Component.translatable("hudinfo.nearby."+key,args);}
+ public static Kind kind(BlockState s){var b=s.getBlock();if(b==Blocks.CRAFTING_TABLE)return Kind.CRAFTING;if(b==Blocks.FURNACE)return Kind.FURNACE;if(b==Blocks.BLAST_FURNACE)return Kind.BLAST;if(b==Blocks.SMOKER)return Kind.SMOKER;if(b==Blocks.ANVIL||b==Blocks.CHIPPED_ANVIL||b==Blocks.DAMAGED_ANVIL)return Kind.ANVIL;if(b==Blocks.SMITHING_TABLE)return Kind.SMITHING;if(b==Blocks.STONECUTTER)return Kind.STONECUTTER;if(b==Blocks.GRINDSTONE)return Kind.GRINDSTONE;if(b==Blocks.LOOM)return Kind.LOOM;if(b==Blocks.CARTOGRAPHY_TABLE)return Kind.CARTOGRAPHY;if(b==Blocks.ENCHANTING_TABLE)return Kind.ENCHANTING;if(b==Blocks.BREWING_STAND)return Kind.BREWING;if(b==Blocks.CHEST||b==Blocks.TRAPPED_CHEST)return s.getValue(ChestBlock.TYPE)==ChestType.SINGLE?Kind.CHEST:Kind.DOUBLE_CHEST;if(b==Blocks.BARREL)return Kind.BARREL;if(b instanceof ShulkerBoxBlock&&net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(b).getNamespace().equals("minecraft"))return Kind.SHULKER;if(b==Blocks.HOPPER)return Kind.HOPPER;if(b==Blocks.DROPPER)return Kind.DROPPER;if(b==Blocks.DISPENSER)return Kind.DISPENSER;return null;}
+ static boolean inventoryRoot(AbstractContainerScreen<?> s){
+     return s.getClass()==InventoryScreen.class||s.getClass()==CreativeModeInventoryScreen.class;
+ }
+ public static boolean known(AbstractContainerScreen<?> s){if(!InventoryProtection.known(s))return false;if(inventoryRoot(s))return true;try{for(var k:Kind.values())if(s.getMenu().getType()==k.menu)return true;}catch(UnsupportedOperationException ignored){}return false;}
+ public static Target resolve(BlockPos pos){var mc=Minecraft.getInstance();if(mc.level==null||mc.player==null||mc.level.getChunkSource().getChunkNow(pos.getX()>>4,pos.getZ()>>4)==null)return null;double reach=mc.player.blockInteractionRange();if(!Double.isFinite(reach)||reach<=0||reach>8)return null;var state=mc.level.getBlockState(pos);var k=kind(state);if(k==null)return null;if(state.getBlock() instanceof ChestBlock){if(ChestBlock.isChestBlockedAt(mc.level,pos))return null;if(state.getValue(ChestBlock.TYPE)!=ChestType.SINGLE){var other=pos.relative(ChestBlock.getConnectedDirection(state));if(mc.level.getChunkSource().getChunkNow(other.getX()>>4,other.getZ()>>4)==null||ChestBlock.isChestBlockedAt(mc.level,other))return null;}}var shape=state.getShape(mc.level,pos);if(shape.isEmpty())return null;var box=shape.bounds().move(pos);var eye=mc.player.getEyePosition();BlockHitResult best=null;double distance=Double.MAX_VALUE;for(var face:Direction.values()){var center=box.getCenter();double x=face.getAxis()==Direction.Axis.X?(face==Direction.WEST?box.minX+.001:box.maxX-.001):center.x;double y=face.getAxis()==Direction.Axis.Y?(face==Direction.DOWN?box.minY+.001:box.maxY-.001):center.y;double z=face.getAxis()==Direction.Axis.Z?(face==Direction.NORTH?box.minZ+.001:box.maxZ-.001):center.z;var hit=mc.level.clip(new ClipContext(eye,new Vec3(x,y,z),ClipContext.Block.OUTLINE,ClipContext.Fluid.NONE,mc.player));double d=eye.distanceTo(hit.getLocation());if(hit.getType()==HitResult.Type.BLOCK&&hit.getBlockPos().equals(pos)&&d<=reach&&d<distance){best=hit;distance=d;}}return best==null?null:new Target(pos.immutable(),k,state,best,distance);}
+ public static long canonicalPosition(Target t){if(t.state().getBlock() instanceof ChestBlock&&t.state().getValue(ChestBlock.TYPE)!=ChestType.SINGLE)return Math.min(t.pos().asLong(),t.pos().relative(ChestBlock.getConnectedDirection(t.state())).asLong());return t.pos().asLong();}
+ public static void discover(){var mc=Minecraft.getInstance();if(mc.level==null||mc.player==null){targets=List.of();return;}scans++;double reach=mc.player.blockInteractionRange();if(!Double.isFinite(reach)||reach<=0||reach>8){targets=List.of();return;}int r=(int)Math.ceil(reach);var eye=mc.player.getEyePosition();var center=BlockPos.containing(eye);double maxDistance=(reach+1)*(reach+1);var result=new ArrayList<Target>();for(var p:BlockPos.betweenClosed(center.offset(-r,-r,-r),center.offset(r,r,r))){double dx=p.getX()+.5-eye.x,dy=p.getY()+.5-eye.y,dz=p.getZ()+.5-eye.z;if(dx*dx+dy*dy+dz*dz>maxDistance)continue;var t=resolve(p);if(t!=null)result.add(t);}var unique=new LinkedHashMap<Long,Target>();for(var t:result)unique.merge(canonicalPosition(t),t,(a,b)->a.distance()<=b.distance()?a:b);result=new ArrayList<>(unique.values());result.sort(Comparator.comparingDouble(Target::distance).thenComparing(t->t.pos().asLong()));var next=List.copyOf(result.subList(0,Math.min(32,result.size())));boolean same=next.size()==targets.size();for(int i=0;same&&i<next.size();i++){var a=next.get(i);var b=targets.get(i);same=a.pos().equals(b.pos())&&a.state()==b.state()&&Math.abs(a.distance()-b.distance())<.05;}if(!same)targets=next;scanAt=mc.player.position();}
+ public static String unsafe(AbstractContainerScreen<?> s){return unsafe(s,false);}
+ // Only the captured button may use this for presentation. Requests always use unsafe(s).
+ static String unsafe(AbstractContainerScreen<?> s,boolean panelCapture){
+     var mc=Minecraft.getInstance();
+     if(!enabled()||mc.player==null||mc.gameMode==null||mc.player.isSpectator()||!mc.player.isAlive()
+         ||mc.player.isShiftKeyDown()||!known(s))return "unavailable";
+     return dev.hudinfo.inventory.container.PresentationLease.transitionRisk(
+         HudInfoClient.instance().inventoryInfo(),s,panelCapture);
+ }
+ public static boolean request(Target target,AbstractContainerScreen<?> screen){if(pending!=null)return false;String reason=unsafe(screen);var fresh=target==null?null:resolve(target.pos());if(reason!=null||fresh==null||fresh.kind()!=target.kind()||fresh.state()!=target.state()){status=reason==null?"unavailable":reason;return false;}pending=fresh;origin=new WeakReference<>(screen);sourceMenu=screen.getMenu().containerId;start=Minecraft.getInstance().player.position();deadline=System.nanoTime()+5_000_000_000L;dispatched=false;openedMenu=-1;status="queued";return true;}
+ public static void cancel(String why){if(pending!=null&&java.util.Set.of("timeout","unavailable","gesture","unrelated","moved").contains(why)){var mc=Minecraft.getInstance();if(mc.player!=null)mc.gui.hud.setOverlayMessage(text(why),false);}pending=null;origin.clear();openedMenu=-1;dispatched=false;start=null;status=why;}
+ private static boolean sameAttempt(){var mc=Minecraft.getInstance();return pending!=null&&mc.level==world.get()&&mc.getConnection()==connection.get()&&mc.player!=null&&start!=null&&mc.player.position().distanceTo(start)<=.25;}
+ public static void receivedOpen(int id){if(pending==null||!dispatched)return;if(!sameAttempt()){cancel("moved");return;}var mc=Minecraft.getInstance();if(mc.player==null||!(mc.gui.screen() instanceof AbstractContainerScreen<?> s)||s.getMenu()!=mc.player.containerMenu||!known(s)||inventoryRoot(s)||s.getMenu().containerId!=id){cancel("unrelated");return;}if(s.getMenu().getType()!=pending.kind().menu){cancel("unrelated");return;}openedMenu=id;status="received_open";}
+ public static void receivedContents(int id){if(pending==null||!dispatched||openedMenu!=id)return;if(!sameAttempt()){cancel("moved");return;}var mc=Minecraft.getInstance();if(mc.player==null||mc.player.containerMenu.containerId!=id||!(mc.gui.screen() instanceof AbstractContainerScreen<?> screen)||!known(screen)||inventoryRoot(screen)||mc.player.containerMenu.getType()!=pending.kind().menu){cancel("unrelated");return;}trail.removeIf(t->t.pos().equals(pending.pos()));trail.add(new Trail(epoch,mc.level.dimension().identifier(),pending.pos(),pending.kind(),pending.state().getBlock().asItem()));while(trail.size()>6)trail.removeFirst();opens++;cancel("opened_compatible");}
+ public static void clearHistory(){trail.clear();}
+ public static void inventory(){var mc=Minecraft.getInstance();if(pending!=null||!(mc.gui.screen() instanceof AbstractContainerScreen<?> s))return;String reason=unsafe(s);if(reason!=null){status=reason;return;}mc.player.closeContainer();mc.gui.setScreen(new InventoryScreen(mc.player));status="inventory";}
+ public static void tick(Minecraft mc){if(world.get()!=mc.level||connection.get()!=mc.getConnection()){world=new WeakReference<>(mc.level);connection=new WeakReference<>(mc.getConnection());epoch++;trail.clear();targets=List.of();scanAt=null;cancel("idle");NearbyPanel.clear();}if(!enabled()||mc.player==null){targets=List.of();if(pending!=null)cancel("unavailable");NearbyPanel.clear();return;}if(pending!=null){if(System.nanoTime()>deadline){cancel("timeout");}else if(mc.player.position().distanceTo(start)>.25||!mc.player.isAlive()){cancel("moved");}else if(!dispatched){var s=origin.get();if(mc.gui.screen()!=s||s==null||s.getMenu().containerId!=sourceMenu||unsafe(s)!=null){cancel("gesture");}else if(!dev.hudinfo.inventory.container.PresentationLease.held()){var fresh=resolve(pending.pos());if(fresh==null||fresh.kind()!=pending.kind()||fresh.state()!=pending.state()){cancel("unavailable");}else{mc.player.closeContainer();if(mc.gui.screen()!=null||mc.player.containerMenu!=mc.player.inventoryMenu||!mc.player.containerMenu.getCarried().isEmpty()){cancel("unavailable");}else{fresh=resolve(pending.pos());if(fresh==null){cancel("unavailable");}else{pending=fresh;dispatched=true;origin.clear();uses++;status="waiting";mc.gameMode.useItemOn(mc.player,InteractionHand.MAIN_HAND,fresh.hit());}}}}}else if(mc.gui.screen()!=null&&openedMenu<0){cancel("unrelated");}}
+ boolean active=mc.gui.screen() instanceof AbstractContainerScreen<?> s&&known(s);boolean preview=mc.gui.screen() instanceof dev.hudinfo.ui.StudioScreen studio&&studio.nearbySelected();if((active||preview)&&pending==null){if(++ticks%10==0||scanAt==null||mc.player.position().distanceTo(scanAt)>.1)discover();}else if(!active&&!preview){targets=List.of();scanAt=null;}NearbyPanel.tick(mc);}
+ private NearbyStations(){}
+}

@@ -1,0 +1,33 @@
+{
+  "schemaVersion": 1,
+  "id": "hudinfo",
+  "version": "0.1.0-alpha.3+mc${minecraft}",
+  "name": "ArchUI",
+  "description": "Alpha. ArchUI 0.1.0-alpha.3 is a client-side Fabric mod for arranging your HUD, inspecting targets and organizing inventories in one Studio. Open Studio with F7 by default. You can rebind it in Controls. ArchUI is an unofficial Minecraft mod and is not affiliated with or endorsed by Mojang or Microsoft. Generative AI was used during development.",
+  "environment": "client",
+  "mixins": [
+    "hudinfo.mixins.json"
+  ],
+  "entrypoints": {
+    "client": [
+      "dev.hudinfo.HudInfoClient"
+    ],
+    "jei_mod_plugin": [
+      "dev.hudinfo.recipe.JeiRecipePlugin"
+    ],
+    "jade": [
+      "dev.hudinfo.external.JadeContextPlugin"
+    ]
+  },
+  "license": "Apache-2.0",
+  "depends": {
+    "fabricloader": ">=0.20.1",
+    "minecraft": "${minecraft}",
+    "java": ">=25",
+    "fabric-api": ">=${fabric_api}"
+  },
+  "accessWidener": "hudinfo.accesswidener",
+  "authors": [
+    "Algerino"
+  ]
+}
