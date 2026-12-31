@@ -85,3 +85,8 @@ For the 1.x builds use **JDK 25** for the tools. The compiler targets Java 21 or
 Copyright © 2026 Algerino. Original ArchUI work is licensed under [Apache-2.0](LICENSE). See [NOTICE](NOTICE) for attribution. The unmodified Noto Sans font in the binary uses the [SIL Open Font License 1.1](src/main/resources/licenses/NotoSans-OFL.txt).
 
 Generative AI was used during development.
+
+## Screenshots
+
+[View original in-game screenshots](screenshots/README.md).
+
